@@ -108,7 +108,7 @@ async function runTests() {
 
     const mh = res.mlReport?.multiHorizonMoE;
     const mlTag = mh
-      ? `3H_MoE=${mh.fusedProbUp}% (60m:${mh.p60mProbUp}% 1d:${mh.p1dProbUp}%) Meta=${mh.metaLabelerProbPct}% ${mh.activeExpert.split('_')[0]} ETF=${mh.sectorEtf}`
+      ? `4H_MoE=${mh.fusedProbUp}% (60m:${mh.p60mProbUp}% 1d:${mh.p1dProbUp}% 15m:${mh.p15mProbUp ?? 'n/a'}% 5m:${mh.p5mProbUp}%) Meta=${mh.metaLabelerProbPct}% VIX=${mh.macroSnapshot?.vixLevel ?? 'n/a'} ETF=${mh.sectorEtf}`
       : 'ML=N/A';
 
     console.log(

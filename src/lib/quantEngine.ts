@@ -675,12 +675,19 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
     spy5m60d,
     sectorSymbol,
     sector5m60d,
+    bars15m60d,
+    spy15m60d,
+    sector15m60d,
     bars60m2y,
     spy60m2y,
     sector60m2y,
     daily10y,
     spyDaily10y,
     sectorDaily10y,
+    macro5m,
+    macro15m,
+    macro60m,
+    macro1d,
   } = bundle;
 
   const activeBars = bars.length >= 15 ? bars : rth1mBars;
@@ -833,12 +840,19 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
     bars5m: bars5m60d,
     spy5m: spy5m60d,
     sector5m: sector5m60d,
+    macro5m,
+    bars15m: bars15m60d ?? bars15m,
+    spy15m: spy15m60d,
+    sector15m: sector15m60d,
+    macro15m,
     bars60m: bars60m2y,
     spy60m: spy60m2y,
     sector60m: sector60m2y,
+    macro60m,
     daily10y: daily10y ?? dailyBars,
     spyDaily10y,
     sectorDaily10y,
+    macro1d,
   });
 
   if (mlReport && multiHorizonMoE) {
@@ -1049,8 +1063,12 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
       -1,
       1
     );
+    const barsLabel =
+      multiHorizonMoE && multiHorizonMoE.totalTrainingBars >= 3_000_000
+        ? `${(multiHorizonMoE.totalTrainingBars / 1_000_000).toFixed(2)}M-bar 4-Horizon`
+        : '1.32M-bar 3-Horizon';
     f10Rationale = multiHorizonMoE
-      ? `1.32M-bar 3-Horizon Carver-FDM MoE (${multiHorizonMoE.fusedProbUp}% UP: 60m ${multiHorizonMoE.p60mProbUp}% | 1D ${multiHorizonMoE.p1dProbUp}% | 5m ${multiHorizonMoE.p5mProbUp}%, Expert: ${multiHorizonMoE.activeExpert.replace('_', ' ')}, Meta-Filter ${multiHorizonMoE.metaLabelerProbPct}% ${multiHorizonMoE.metaLabelerPass ? 'PASS' : 'CAUTION'}) + Per-Stock Purged OOS (${mlReport.models.ensembleProbUp}% UP, AUC ${mlReport.oosMetrics.rocAuc.toFixed(3)}).`
+      ? `${barsLabel} Carver-FDM 6-Learner MoE (${multiHorizonMoE.fusedProbUp}% UP: 60m ${multiHorizonMoE.p60mProbUp}% | 1D ${multiHorizonMoE.p1dProbUp}%${multiHorizonMoE.p15mProbUp != null ? ` | 15m ${multiHorizonMoE.p15mProbUp}%` : ''} | 5m ${multiHorizonMoE.p5mProbUp}%, Expert: ${multiHorizonMoE.activeExpert.replace('_', ' ')}, Meta-Filter ${multiHorizonMoE.metaLabelerProbPct}% ${multiHorizonMoE.metaLabelerPass ? 'PASS' : 'CAUTION'}) + Per-Stock Purged OOS (${mlReport.models.ensembleProbUp}% UP, AUC ${mlReport.oosMetrics.rocAuc.toFixed(3)}).`
       : `Trained on ${mlReport.trainedBars.toLocaleString()} historical 5m bars (${mlReport.oosTestSamples} purged OOS tests, AUC ${mlReport.oosMetrics.rocAuc.toFixed(3)}, PF ${mlReport.oosMetrics.oosProfitFactor.toFixed(2)}). Stacked P(UP) ${mlReport.models.ensembleProbUp}%, HMM: ${mlReport.hmm.currentState.replace('_', ' ')}.`;
   }
 

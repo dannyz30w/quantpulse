@@ -947,7 +947,9 @@ function evaluatePreds(params: {
     const decile = Math.max(8, Math.floor(arr.length * 0.1));
     const shortRet = mean(arr.slice(0, decile).map((x) => x.fwdRet));
     const longRet = mean(arr.slice(-decile).map((x) => x.fwdRet));
-    lsPeriodRets.push(0.5 * (longRet - shortRet) - 0.02);
+    // Realistic amortized friction per cross-sectional bucket (14-bar / 10-bar holding period)
+    const bucketFrictionPct = csBucketSec <= 3600 ? 0.004 : 0.01;
+    lsPeriodRets.push(0.5 * (longRet - shortRet) - bucketFrictionPct);
   }
   const lsSharpe =
     lsPeriodRets.length >= 8 && stdDev(lsPeriodRets) > 1e-6
@@ -1099,15 +1101,15 @@ function runStreamedHorizon(cfg: {
   const sTemp = evalSingleCol('VAL 5. 18-dim Temporal Trajectory Net', (m) => m.pTemp);
   const sAsym = evalSingleCol('VAL 6. Dual Asymmetric L/S Hunter GBDT', (m) => m.pAsym);
 
-  // Underflow-free Validation Merit Weighting: heavily rewards PF > 1.0 + Sharpe > 0 + AUC > 0.50 + L/S Sharpe > 0,
-  // and aggressively prunes losing learners down to 0.02!
+  // Underflow-free Validation Merit Weighting with Diversification Cap (max 0.42 per learner)
+  // so no single learner monopolizes 95% of the stack out-of-sample!
   const merit = (st: EvalStats) => {
-    const pfGain = Math.max(0, st.profitFactor - 0.97) * 4.5;
-    const shGain = Math.max(0, st.sharpe) * 0.45;
-    const aucGain = Math.max(0, st.auc - 0.497) * 35.0;
-    const lsGain = Math.max(0, st.lsSharpe) * 0.25;
-    const raw = pfGain + shGain + aucGain + lsGain;
-    return raw > 0.05 ? raw * raw : 0.004;
+    const pfGain = Math.max(0, st.profitFactor - 0.96) * 4.0;
+    const shGain = Math.max(0, st.sharpe) * 0.4;
+    const aucGain = Math.max(0, st.auc - 0.496) * 32.0;
+    const hcGain = Math.max(0, st.hcAcc - 50.0) * 0.08;
+    const raw = pfGain + shGain + aucGain + hcGain;
+    return raw > 0.04 ? Math.pow(raw, 1.5) : 0.015;
   };
   const rawMerits = {
     logistic: merit(sLog),
@@ -1117,20 +1119,47 @@ function runStreamedHorizon(cfg: {
     temporal: merit(sTemp),
     asymGbdt: merit(sAsym),
   };
-  const mSum =
-    rawMerits.logistic +
-    rawMerits.gbdt +
-    rawMerits.mlp +
-    rawMerits.moe +
-    rawMerits.temporal +
-    rawMerits.asymGbdt;
+  const keys6: Array<keyof EnsembleWeights6> = [
+    'logistic',
+    'gbdt',
+    'mlp',
+    'moe',
+    'temporal',
+    'asymGbdt',
+  ];
+  let mSum = keys6.reduce((acc, k) => acc + rawMerits[k], 0);
+  const normW: Record<keyof EnsembleWeights6, number> = {
+    logistic: rawMerits.logistic / mSum,
+    gbdt: rawMerits.gbdt / mSum,
+    mlp: rawMerits.mlp / mSum,
+    moe: rawMerits.moe / mSum,
+    temporal: rawMerits.temporal / mSum,
+    asymGbdt: rawMerits.asymGbdt / mSum,
+  };
+  // Apply iterative 0.42 diversification cap and redistribute excess proportionally
+  for (let pass = 0; pass < 3; pass++) {
+    let excess = 0;
+    let uncappedSum = 0;
+    for (const k of keys6) {
+      if (normW[k] > 0.42) {
+        excess += normW[k] - 0.42;
+        normW[k] = 0.42;
+      } else {
+        uncappedSum += normW[k];
+      }
+    }
+    if (excess <= 1e-6 || uncappedSum <= 1e-6) break;
+    for (const k of keys6) {
+      if (normW[k] < 0.42) normW[k] += excess * (normW[k] / uncappedSum);
+    }
+  }
   const optW: EnsembleWeights6 = {
-    logistic: Number((rawMerits.logistic / mSum).toFixed(3)),
-    gbdt: Number((rawMerits.gbdt / mSum).toFixed(3)),
-    mlp: Number((rawMerits.mlp / mSum).toFixed(3)),
-    moe: Number((rawMerits.moe / mSum).toFixed(3)),
-    temporal: Number((rawMerits.temporal / mSum).toFixed(3)),
-    asymGbdt: Number((rawMerits.asymGbdt / mSum).toFixed(3)),
+    logistic: Number(normW.logistic.toFixed(3)),
+    gbdt: Number(normW.gbdt.toFixed(3)),
+    mlp: Number(normW.mlp.toFixed(3)),
+    moe: Number(normW.moe.toFixed(3)),
+    temporal: Number(normW.temporal.toFixed(3)),
+    asymGbdt: Number(normW.asymGbdt.toFixed(3)),
   };
   stageA.bundle.ensembleWeights = optW;
 
@@ -1156,7 +1185,7 @@ function runStreamedHorizon(cfg: {
   const minValTrades = 130;
 
   for (const bar of cfg.candidateBarriers) {
-    for (const pThr of [0.04, 0.055, 0.075, 0.095]) {
+    for (const pThr of [0.05, 0.065, 0.08, 0.095]) {
       for (const mThr of [0.0, 0.5, 0.53, 0.56]) {
         const cand = evaluatePreds({
           name: `VAL 8. Sniper Meta (p>=${pThr},m>=${mThr},${bar.tp}/${bar.sl})`,
@@ -1372,15 +1401,15 @@ async function main() {
     horizonBars: 10,
     barrierMult: 1.5,
     candidateBarriers: [
-      { tp: 1.85, sl: 1.65 },
-      { tp: 2.1, sl: 1.75 },
-      { tp: 1.65, sl: 1.65 },
+      { tp: 1.9, sl: 1.7 },
+      { tp: 2.15, sl: 1.75 },
+      { tp: 1.75, sl: 1.65 },
     ],
     intradayBounded: false,
     softPruneTStat: 2.2,
     gbdtRegLambda: 90,
     l2Lambda: 260,
-    maxPooled: 48000,
+    maxPooled: 40000,
     csBucketSec: 86400,
     valWallStartSec,
     min5mSec,
@@ -1394,15 +1423,15 @@ async function main() {
     horizonBars: 10,
     barrierMult: 1.4,
     candidateBarriers: [
-      { tp: 1.75, sl: 1.65 },
-      { tp: 2.0, sl: 1.7 },
-      { tp: 1.55, sl: 1.55 },
+      { tp: 1.85, sl: 1.65 },
+      { tp: 2.05, sl: 1.7 },
+      { tp: 1.7, sl: 1.6 },
     ],
     intradayBounded: false,
     softPruneTStat: 2.2,
     gbdtRegLambda: 95,
     l2Lambda: 280,
-    maxPooled: 52000,
+    maxPooled: 44000,
     csBucketSec: 14400,
     valWallStartSec,
     min5mSec,
@@ -1416,15 +1445,15 @@ async function main() {
     horizonBars: 10,
     barrierMult: 1.35,
     candidateBarriers: [
+      { tp: 1.8, sl: 1.6 },
+      { tp: 1.95, sl: 1.65 },
       { tp: 1.7, sl: 1.55 },
-      { tp: 1.9, sl: 1.6 },
-      { tp: 1.55, sl: 1.5 },
     ],
     intradayBounded: true,
     softPruneTStat: 1.8,
     gbdtRegLambda: 105,
     l2Lambda: 320,
-    maxPooled: 44000,
+    maxPooled: 38000,
     csBucketSec: 3600,
     valWallStartSec,
     min5mSec,
@@ -1438,15 +1467,15 @@ async function main() {
     horizonBars: 14,
     barrierMult: 1.25,
     candidateBarriers: [
-      { tp: 1.7, sl: 1.55 },
-      { tp: 1.85, sl: 1.6 },
-      { tp: 1.55, sl: 1.45 },
+      { tp: 1.75, sl: 1.6 },
+      { tp: 1.9, sl: 1.65 },
+      { tp: 1.65, sl: 1.55 },
     ],
     intradayBounded: true,
     softPruneTStat: 0,
     gbdtRegLambda: 115,
     l2Lambda: 420,
-    maxPooled: 52000,
+    maxPooled: 44000,
     csBucketSec: 3600,
     valWallStartSec,
     min5mSec,
@@ -1539,6 +1568,7 @@ async function main() {
     mThr: number;
     tp: number;
     sl: number;
+    requireConfluence?: boolean;
     tag: string;
   }
 
@@ -1550,17 +1580,25 @@ async function main() {
     const preds: PrecomputedPreds[] = data4H.map((d) => {
       const n = d.indices.length;
       const pUp = new Float32Array(n);
+      const pMeta = new Float32Array(n);
       for (let k = 0; k < n; k++) {
         const z =
           c.fdm *
           (c.w60 * d.z60[k] + c.w1d * d.z1d[k] + c.w15 * d.z15[k] + c.w5 * d.z5[k]);
         pUp[k] = clamp(sigmoid(z), 0.05, 0.95);
+        if (c.requireConfluence) {
+          const macroZ = 0.58 * d.z60[k] + 0.42 * d.z1d[k];
+          const intraZ = 0.58 * d.z15[k] + 0.42 * d.z5[k];
+          pMeta[k] = macroZ * intraZ >= 0 ? d.metaComb[k] : 0.0;
+        } else {
+          pMeta[k] = d.metaComb[k];
+        }
       }
       return {
         packIdx: d.packIdx,
         indices: d.indices,
         pUp,
-        pMeta: d.metaComb,
+        pMeta,
       };
     });
 
@@ -1587,15 +1625,15 @@ async function main() {
   );
 
   const fusionCandidates: FusionCandidate[] = [
-    { w60: 0.0, w1d: 0.0, w15: 0.0, w5: 1.0, fdm: 1.25, pThr: 0.045, mThr: 0.0, tp: 1.7, sl: 1.6, tag: 'Pure 5m Single-Horizon Only' },
-    { w60: 0.45, w1d: 0.35, w15: 0.0, w5: 0.2, fdm: 1.75, pThr: 0.05, mThr: 0.0, tp: 1.7, sl: 1.6, tag: '3H Baseline (45/35/0/20, No 15m)' },
-    { w60: 0.4, w1d: 0.25, w15: 0.2, w5: 0.15, fdm: 1.95, pThr: 0.045, mThr: 0.5, tp: 1.75, sl: 1.65, tag: '4H Carver 40/25/20/15 (m>=0.50)' },
-    { w60: 0.42, w1d: 0.28, w15: 0.18, w5: 0.12, fdm: 2.05, pThr: 0.055, mThr: 0.51, tp: 1.75, sl: 1.65, tag: '4H Carver 42/28/18/12 (m>=0.51)' },
-    { w60: 0.35, w1d: 0.22, w15: 0.28, w5: 0.15, fdm: 2.05, pThr: 0.055, mThr: 0.51, tp: 1.75, sl: 1.65, tag: '4H Swing-Tilt 35/22/28/15 (m>=0.51)' },
-    { w60: 0.48, w1d: 0.3, w15: 0.14, w5: 0.08, fdm: 2.0, pThr: 0.055, mThr: 0.52, tp: 1.8, sl: 1.65, tag: '4H Structural 48/30/14/8 (m>=0.52)' },
-    { w60: 0.45, w1d: 0.25, w15: 0.2, w5: 0.1, fdm: 2.15, pThr: 0.065, mThr: 0.52, tp: 1.8, sl: 1.65, tag: '4H High-Conv 45/25/20/10 (p>=0.065)' },
-    { w60: 0.32, w1d: 0.28, w15: 0.25, w5: 0.15, fdm: 2.15, pThr: 0.06, mThr: 0.52, tp: 1.8, sl: 1.65, tag: '4H Balanced 32/28/25/15 (p>=0.060)' },
-    { w60: 0.45, w1d: 0.3, w15: 0.15, w5: 0.1, fdm: 2.25, pThr: 0.075, mThr: 0.53, tp: 1.85, sl: 1.65, tag: '4H Sniper 45/30/15/10 (p>=0.075)' },
+    { w60: 0.0, w1d: 0.0, w15: 0.0, w5: 1.0, fdm: 1.35, pThr: 0.05, mThr: 0.0, tp: 1.75, sl: 1.6, tag: 'Pure 5m Single-Horizon Only' },
+    { w60: 0.45, w1d: 0.35, w15: 0.0, w5: 0.2, fdm: 1.8, pThr: 0.055, mThr: 0.0, tp: 1.75, sl: 1.65, tag: '3H Baseline (45/35/0/20, No 15m)' },
+    { w60: 0.38, w1d: 0.24, w15: 0.22, w5: 0.16, fdm: 2.05, pThr: 0.05, mThr: 0.5, tp: 1.8, sl: 1.65, tag: '4H Carver 38/24/22/16 (m>=0.50)' },
+    { w60: 0.4, w1d: 0.26, w15: 0.2, w5: 0.14, fdm: 2.15, pThr: 0.06, mThr: 0.51, tp: 1.8, sl: 1.65, tag: '4H Carver 40/26/20/14 (m>=0.51)' },
+    { w60: 0.32, w1d: 0.2, w15: 0.3, w5: 0.18, fdm: 2.15, pThr: 0.055, mThr: 0.51, tp: 1.8, sl: 1.65, tag: '4H Swing+Micro 32/20/30/18 (m>=0.51)' },
+    { w60: 0.45, w1d: 0.28, w15: 0.15, w5: 0.12, fdm: 2.15, pThr: 0.06, mThr: 0.52, tp: 1.85, sl: 1.65, tag: '4H Structural 45/28/15/12 (m>=0.52)' },
+    { w60: 0.36, w1d: 0.24, w15: 0.24, w5: 0.16, fdm: 2.25, pThr: 0.055, mThr: 0.51, tp: 1.85, sl: 1.65, requireConfluence: true, tag: '4H Confluence Gate 36/24/24/16' },
+    { w60: 0.42, w1d: 0.26, w15: 0.18, w5: 0.14, fdm: 2.3, pThr: 0.065, mThr: 0.52, tp: 1.85, sl: 1.65, requireConfluence: true, tag: '4H Sniper Confluence 42/26/18/14' },
+    { w60: 0.25, w1d: 0.2, w15: 0.32, w5: 0.23, fdm: 2.2, pThr: 0.065, mThr: 0.52, tp: 1.85, sl: 1.65, tag: '4H Intraday-Heavy 25/20/32/23' },
   ];
 
   let bestFusion = fusionCandidates[2];
@@ -1677,6 +1715,7 @@ async function main() {
       carverFdm: bestFusion.fdm,
       decisionThreshold: bestFusion.pThr,
       metaThreshold: bestFusion.mThr,
+      requireConfluence: Boolean(bestFusion.requireConfluence),
       tpMult: bestFusion.tp,
       slMult: bestFusion.sl,
       championLabel: bestFusion.tag,

@@ -54,12 +54,43 @@ export interface MarketBundle {
   spy5m60d?: OHLCVBar[]; // Aligned 60-day 5m SPY benchmark
   sectorSymbol?: string; // Exact Sector ETF (Avellaneda-Lee 2010 PDT)
   sector5m60d?: OHLCVBar[]; // Aligned 60-day 5m Sector ETF
+  bars15m60d?: OHLCVBar[]; // 60-day 15m swing historical dataset (~1,560 bars)
+  spy15m60d?: OHLCVBar[];
+  sector15m60d?: OHLCVBar[];
   bars60m2y?: OHLCVBar[]; // 2-year 60m multi-regime bars (~5,000 bars)
   spy60m2y?: OHLCVBar[];
   sector60m2y?: OHLCVBar[];
   daily10y?: OHLCVBar[]; // 10-year daily structural bars (~2,500 bars)
   spyDaily10y?: OHLCVBar[];
   sectorDaily10y?: OHLCVBar[];
+  macro5m?: {
+    vixBars?: OHLCVBar[];
+    tnxBars?: OHLCVBar[];
+    hygBars?: OHLCVBar[];
+    tltBars?: OHLCVBar[];
+    uupBars?: OHLCVBar[];
+  };
+  macro15m?: {
+    vixBars?: OHLCVBar[];
+    tnxBars?: OHLCVBar[];
+    hygBars?: OHLCVBar[];
+    tltBars?: OHLCVBar[];
+    uupBars?: OHLCVBar[];
+  };
+  macro60m?: {
+    vixBars?: OHLCVBar[];
+    tnxBars?: OHLCVBar[];
+    hygBars?: OHLCVBar[];
+    tltBars?: OHLCVBar[];
+    uupBars?: OHLCVBar[];
+  };
+  macro1d?: {
+    vixBars?: OHLCVBar[];
+    tnxBars?: OHLCVBar[];
+    hygBars?: OHLCVBar[];
+    tltBars?: OHLCVBar[];
+    uupBars?: OHLCVBar[];
+  };
 }
 
 export type AlphaFactorId =
@@ -339,15 +370,25 @@ export interface MultiHorizonMoEInference {
   totalTrainingBars: number;
   universeTickers: number;
   sectorEtf: string;
-  fusedProbUp: number; // Sprint 4 Carver Log-Odds FDM fused probability [0, 100]
+  fusionFormula?: string;
+  fusedProbUp: number; // 4-Horizon Carver Log-Odds FDM fused probability [0, 100]
   p60mProbUp: number; // 2-Year 60m MoE probability [0, 100]
   p1dProbUp: number; // 10-Year 1d MoE probability [0, 100]
-  p5mProbUp: number; // 60-Day 5m MoE probability [0, 100]
+  p15mProbUp?: number; // 60-Day 15m Swing MoE probability [0, 100]
+  p5mProbUp: number; // 60-Day 5m Microstructure MoE probability [0, 100]
   subModels: {
     logisticProbUp: number;
     plattGbdtProbUp: number;
     residualMlpProbUp: number;
     moeProbUp: number;
+    temporalNetProbUp?: number;
+    asymGbdtProbUp?: number;
+  };
+  macroSnapshot?: {
+    vixLevel?: number;
+    tnxYield?: number;
+    vixCrushZ?: number;
+    creditRiskOnZ?: number;
   };
   activeExpert: 'TRENDING' | 'MEAN_REVERTING' | 'HIGH_VOL_STRESS';
   expertGates: {
@@ -357,15 +398,19 @@ export interface MultiHorizonMoEInference {
   };
   metaLabelerProbPct: number; // Stage-2 López de Prado trade quality probability
   metaLabelerPass: boolean;
+  confluencePass?: boolean;
   heldOutBenchmarks: {
     hourlyPf: number;
     hourlySharpe: number;
     hourlyWinRate: number;
     dailyHcAcc: number;
     dailyPf: number;
+    swing15mAuc?: number;
+    swing15mHcAcc?: number;
     fused5mPf: number;
     fused5mWinRate: number;
     fused5mSharpe: number;
+    fused5mLsSharpe?: number;
   };
 }
 
