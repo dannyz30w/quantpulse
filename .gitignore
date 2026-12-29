@@ -1,0 +1,23 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js build output
+/.next/
+/out/
+/build
+
+# Cached historical market datasets (~4M OHLCV bars regenerated via `npm run download:datasets`)
+/data/cache/
+
+# TypeScript & caches
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment & OS files
+.env
+.env*.local
+.DS_Store
+Thumbs.db
+.vercel
