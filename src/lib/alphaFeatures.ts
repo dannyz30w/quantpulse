@@ -73,12 +73,27 @@ export const ALPHA_FEATURES_40: AlphaFeatureSpec[] = [
   { key: 'yieldBetaShock', label: '10Y Yield × Rate Beta', family: 'Macro', citation: 'Duration Rate Rotation' },
   { key: 'dollarTailwind', label: 'USD Liquidity Tailwind', family: 'Macro', citation: 'FX Macro Liquidity' },
   { key: 'kalmanAccel', label: 'Kalman Inflection Δ²', family: 'FairValue', citation: '2nd-Order Convexity' },
+  // --- 12 Generation-4 Sector-Neutral StatArb & Microstructure Exhaustion Convexity Alphas (#40-#51) ---
+  { key: 'relEmaSlow', label: 'Sector-Neut. EMA 21/55', family: 'CrossAsset', citation: 'PDT Sector Residual Trend' },
+  { key: 'relCrsi', label: 'Sector-Neut. CRSI', family: 'CrossAsset', citation: 'Connors / PDT StatArb' },
+  { key: 'relKalmanZ', label: 'Sector-Neut. Kalman Z', family: 'CrossAsset', citation: 'Relative State Spread' },
+  { key: 'relKalmanInflect', label: 'Sector-Neut. Inflect Δ²', family: 'CrossAsset', citation: 'Idiosyncratic Convexity' },
+  { key: 'relOfiFlow', label: 'Sector-Neut. BVC OFI', family: 'OrderFlow', citation: 'Idiosyncratic Block Flow' },
+  { key: 'wickSweepReject', label: 'PTJ Wick Sweep Reject', family: 'OrderFlow', citation: 'Tudor Jones Stop-Run Pin' },
+  { key: 'streakExhaustion', label: 'Connors Streak Rubber', family: 'MeanRev', citation: 'Connors Consecutive Run' },
+  { key: 'rsiTermSpread', label: 'RSI(2)-RSI(14) Term', family: 'MeanRev', citation: 'Multi-Scale RSI Divergence' },
+  { key: 'connorsTrendDip', label: 'Sector Trend × Dip', family: 'MeanRev', citation: 'Connors Uptrend Pullback' },
+  { key: 'vwapHookTurn', label: '±1.5σ VWAP Turn Hook', family: 'FairValue', citation: 'Confirmed Band Inflection' },
+  { key: 'gapFillMagnet', label: 'Unfilled Gap Magnet', family: 'Seasonality', citation: 'Opening Gap Reversion' },
+  { key: 'sectorLeaderImpulse', label: 'Sector Flow Lead-Lag', family: 'CrossAsset', citation: 'Hou 2007 ETF Basket Lead' },
 ];
 
 // Keep backward-compatible alias exports so existing callers never break
+export const ALPHA_FEATURES_52 = ALPHA_FEATURES_40;
 export const ALPHA_FEATURES_30 = ALPHA_FEATURES_40;
-export const NUM_ALPHA_40 = ALPHA_FEATURES_40.length;
-export const NUM_ALPHA_30 = NUM_ALPHA_40;
+export const NUM_ALPHA_52 = ALPHA_FEATURES_40.length;
+export const NUM_ALPHA_40 = NUM_ALPHA_52;
+export const NUM_ALPHA_30 = NUM_ALPHA_52;
 
 export interface MacroMarketFeeds {
   vixBars?: OHLCVBar[];
@@ -123,6 +138,93 @@ const FRAC_WEIGHTS = (() => {
   }
   return w;
 })();
+
+interface PrecomputedBenchIndicators {
+  emaSlow: Float32Array;
+  crsiNorm: Float32Array;
+  kalmanZ: Float32Array;
+  kalmanAccel: Float32Array;
+  ofiFast: Float32Array;
+  ofiMed: Float32Array;
+  ret3: Float32Array;
+}
+
+const benchIndicatorCache = new WeakMap<OHLCVBar[], PrecomputedBenchIndicators>();
+
+function getPrecomputedBenchIndicators(benchBars: OHLCVBar[]): PrecomputedBenchIndicators {
+  const cached = benchIndicatorCache.get(benchBars);
+  if (cached) return cached;
+
+  const M = benchBars.length;
+  const closes = benchBars.map((b) => b.close);
+  const atr = calculateATR(benchBars, 14);
+  const ema21 = calculateEMA(closes, 21);
+  const ema55 = calculateEMA(closes, 55);
+  const crsi = calculateConnorsRSI(closes);
+  const kf = calculateKalmanFilter(benchBars);
+  const bvc = calculateOrderFlowBVC(benchBars).bvcVolume.map((v) => v.buyRatio);
+
+  const prefNet = new Float64Array(M + 1);
+  const prefVol = new Float64Array(M + 1);
+  for (let i = 0; i < M; i++) {
+    const v = Math.max(benchBars[i].volume, 1);
+    prefNet[i + 1] = prefNet[i] + v * (2 * (bvc[i] ?? 0.5) - 1);
+    prefVol[i + 1] = prefVol[i] + v;
+  }
+
+  const emaSlow = new Float32Array(M);
+  const crsiNorm = new Float32Array(M);
+  const kalmanZ = new Float32Array(M);
+  const kalmanAccel = new Float32Array(M);
+  const ofiFast = new Float32Array(M);
+  const ofiMed = new Float32Array(M);
+  const ret3 = new Float32Array(M);
+
+  for (let i = 0; i < M; i++) {
+    const c = closes[i];
+    const curAtr = Math.max(atr[i] || c * 0.002, c * 0.0005);
+    emaSlow[i] = clamp((ema21[i] - ema55[i]) / (curAtr * 1.8), -3, 3);
+    crsiNorm[i] = clamp((crsi[i] - 50) / 50, -1, 1);
+    kalmanZ[i] = clamp(kf[i]?.zScore ?? 0, -4, 4);
+    const vel = clamp((kf[i]?.velocity ?? 0) / (curAtr * 0.4), -3, 3);
+    const pVel =
+      i >= 4 ? clamp((kf[i - 4]?.velocity ?? 0) / (curAtr * 0.4), -3, 3) : vel;
+    kalmanAccel[i] = clamp(vel - pVel, -3, 3);
+
+    const wF = Math.max(0, i - 5);
+    const wM = Math.max(0, i - 17);
+    const vF = prefVol[i + 1] - prefVol[wF];
+    const vM = prefVol[i + 1] - prefVol[wM];
+    ofiFast[i] = vF > 0 ? clamp((prefNet[i + 1] - prefNet[wF]) / vF, -1, 1) : 0;
+    ofiMed[i] = vM > 0 ? clamp((prefNet[i + 1] - prefNet[wM]) / vM, -1, 1) : 0;
+    ret3[i] = i >= 3 ? clamp((c - closes[i - 3]) / (curAtr * 1.3), -4, 4) : 0;
+  }
+
+  const res: PrecomputedBenchIndicators = {
+    emaSlow,
+    crsiNorm,
+    kalmanZ,
+    kalmanAccel,
+    ofiFast,
+    ofiMed,
+    ret3,
+  };
+  benchIndicatorCache.set(benchBars, res);
+  return res;
+}
+
+function alignBenchmarkIndices(bars: OHLCVBar[], benchBars?: OHLCVBar[]): Int32Array {
+  const T = bars.length;
+  const idxArr = new Int32Array(T).fill(-1);
+  if (!benchBars || benchBars.length < 10) return idxArr;
+  let j = 0;
+  for (let t = 0; t < T; t++) {
+    const targetTime = bars[t].time;
+    while (j < benchBars.length && benchBars[j].time <= targetTime) j++;
+    idxArr[t] = Math.max(0, j - 1);
+  }
+  return idxArr;
+}
 
 function alignBenchmarkCloses(bars: OHLCVBar[], benchBars?: OHLCVBar[]): Float64Array {
   const T = bars.length;
@@ -444,11 +546,50 @@ export function buildRich30FeatureDataset(
   }
   const { levelZ: fracDiffZ } = computeRollingZAndDeltaZ(fracRaw, 35, 4, false);
 
-  // Cross-Asset Alignment: SPY + Exact Sector ETF + Macro (VIX, TNX, HYG, TLT, UUP)
+  // Cross-Asset Alignment: SPY + Exact Sector ETF + Cached Benchmark Indicator Series + Macro
+  const effSectorBars = sectorBars && sectorBars.length >= 20 ? sectorBars : spyBars;
+  const secInd =
+    effSectorBars && effSectorBars.length >= 20
+      ? getPrecomputedBenchIndicators(effSectorBars)
+      : null;
+  const secIdxMap = alignBenchmarkIndices(bars, effSectorBars);
+
   const spyAligned = alignBenchmarkCloses(bars, spyBars);
-  const secAligned = alignBenchmarkCloses(bars, sectorBars ?? spyBars);
+  const secAligned = alignBenchmarkCloses(bars, effSectorBars);
   const spyRes = computeRollingResidualSeries(closes, spyAligned, sessionId, intradayBounded);
   const secRes = computeRollingResidualSeries(closes, secAligned, sessionId, intradayBounded);
+
+  // Fast O(T) Wilder RSI(2), RSI(14) & Consecutive Signed Streak
+  const rsi2NormArr = new Float32Array(T);
+  const rsi14NormArr = new Float32Array(T);
+  const streakArr = new Float32Array(T);
+  let avgU2 = 0;
+  let avgD2 = 0;
+  let avgU14 = 0;
+  let avgD14 = 0;
+  let curStreak = 0;
+  for (let t = 1; t < T; t++) {
+    const d = closes[t] - closes[t - 1];
+    const u = d > 0 ? d : 0;
+    const dn = d < 0 ? -d : 0;
+    avgU2 = (avgU2 + u) * 0.5;
+    avgD2 = (avgD2 + dn) * 0.5;
+    avgU14 = (avgU14 * 13 + u) / 14;
+    avgD14 = (avgD14 * 13 + dn) / 14;
+    const rsi2 = avgU2 + avgD2 > 1e-10 ? (100 * avgU2) / (avgU2 + avgD2) : 50;
+    const rsi14 = avgU14 + avgD14 > 1e-10 ? (100 * avgU14) / (avgU14 + avgD14) : 50;
+    rsi2NormArr[t] = clamp((rsi2 - 50) / 50, -1, 1);
+    rsi14NormArr[t] = clamp((rsi14 - 50) / 50, -1, 1);
+
+    if (intradayBounded && sessionId[t] !== sessionId[t - 1]) {
+      curStreak = 0;
+    } else if (d > 0) {
+      curStreak = curStreak >= 0 ? Math.min(7, curStreak + 1) : 1;
+    } else if (d < 0) {
+      curStreak = curStreak <= 0 ? Math.max(-7, curStreak - 1) : -1;
+    }
+    streakArr[t] = curStreak;
+  }
 
   const macro = opts?.macro;
   const vixAligned = alignBenchmarkCloses(bars, macro?.vixBars);
@@ -682,7 +823,67 @@ export function buildRich30FeatureDataset(
     const creditRiskOn = creditStats.deltaZ[t];
     const dollarTailwind = clamp(-uupStats.deltaZ[t], -4, 4);
 
-    const fVec = new Float32Array(NUM_ALPHA_40);
+    // 12 Generation-4 Sector-Neutral Stat-Arb & Exhaustion Convexity Alphas (#40-#51)
+    const sIdx = secIdxMap[t];
+    const secEmaSlow = secInd && sIdx >= 0 ? secInd.emaSlow[sIdx] : 0;
+    const secCrsi = secInd && sIdx >= 0 ? secInd.crsiNorm[sIdx] : 0;
+    const secKfZ = secInd && sIdx >= 0 ? secInd.kalmanZ[sIdx] : 0;
+    const secKfAcc = secInd && sIdx >= 0 ? secInd.kalmanAccel[sIdx] : 0;
+    const secOfiF = secInd && sIdx >= 0 ? secInd.ofiFast[sIdx] : 0;
+    const secOfiM = secInd && sIdx >= 0 ? secInd.ofiMed[sIdx] : 0;
+    const secRet3 = secInd && sIdx >= 0 ? secInd.ret3[sIdx] : 0;
+
+    const relEmaSlow = clamp(emaSlowSpread - secEmaSlow, -3.5, 3.5);
+    const relCrsi = clamp(crsiNorm - secCrsi, -1.5, 1.5);
+    const relKalmanZ = clamp(kalmanZ - secKfZ, -4, 4);
+    const relKalmanInflect = clamp(kalmanAccel - secKfAcc, -3.5, 3.5);
+    const relOfiFlow = clamp((ofiMed - secOfiM) * 1.8, -2.5, 2.5);
+
+    const bNow = bars[t];
+    const bodyLow = Math.min(bNow.open, c);
+    const bodyHigh = Math.max(bNow.open, c);
+    const lowerWick = bodyLow - bNow.low;
+    const upperWick = bNow.high - bodyHigh;
+    const wickSweepReject = clamp(
+      ((lowerWick - upperWick) / Math.max(bNow.high - bNow.low, curAtr * 0.15)) *
+        Math.log(1 + Math.min(rvolRatio, 5)) *
+        (0.6 + 0.35 * Math.abs(vwapZ)),
+      -3,
+      3
+    );
+
+    const streakExhaustion = clamp(
+      (-streakArr[t] / 4) * (0.7 + 0.35 * Math.abs(kalmanZ)),
+      -3,
+      3
+    );
+    const rsiTermSpread = clamp((rsi2NormArr[t] - rsi14NormArr[t]) * 1.5, -2, 2);
+
+    const secTrend = Math.tanh(secEmaSlow);
+    const connorsTrendDip = clamp(
+      secTrend * Math.max(0, -secTrend * relCrsi * 2.2),
+      -2.5,
+      2.5
+    );
+
+    const underHook =
+      vwapZ < -1.1 ? (-vwapZ - 1.1) * Math.max(0, kalmanAccel + 0.15) : 0;
+    const overHook =
+      vwapZ > 1.1 ? (vwapZ - 1.1) * Math.max(0, -kalmanAccel + 0.15) : 0;
+    const vwapHookTurn = clamp(underHook - overHook, -3, 3);
+
+    const gapVal = sessionGapPct[t];
+    const gapUpFade = gapVal > 0.6 ? Math.min(3, gapVal * 0.4) * Math.max(0, -ret3) : 0;
+    const gapDnFill = gapVal < -0.6 ? Math.min(3, -gapVal * 0.4) * Math.max(0, ret3) : 0;
+    const gapFillMagnet = clamp(gapDnFill - gapUpFade, -3, 3);
+
+    const sectorLeaderImpulse = clamp(
+      0.6 * secRet3 + 0.8 * secOfiF - 0.35 * ret3,
+      -3,
+      3
+    );
+
+    const fVec = new Float32Array(NUM_ALPHA_52);
     fVec[0] = vwapZ;
     fVec[1] = vwapSlope;
     fVec[2] = kalmanZ;
@@ -723,6 +924,18 @@ export function buildRich30FeatureDataset(
     fVec[37] = yieldBetaShock[t];
     fVec[38] = dollarTailwind;
     fVec[39] = kalmanAccel;
+    fVec[40] = relEmaSlow;
+    fVec[41] = relCrsi;
+    fVec[42] = relKalmanZ;
+    fVec[43] = relKalmanInflect;
+    fVec[44] = relOfiFlow;
+    fVec[45] = wickSweepReject;
+    fVec[46] = streakExhaustion;
+    fVec[47] = rsiTermSpread;
+    fVec[48] = connorsTrendDip;
+    fVec[49] = vwapHookTurn;
+    fVec[50] = gapFillMagnet;
+    fVec[51] = sectorLeaderImpulse;
     features[t] = fVec;
 
     // 18-dim Causal Multi-Scale Temporal Trajectory Vector (lags 0, 2, 6 across 6 core channels)
@@ -743,8 +956,11 @@ export function buildRich30FeatureDataset(
     }
     temporalSeq[t] = tSeq;
 
-    // Unsigned 8-dim Regime & Macro Context [adxMag, volRatioLog, vpinProxy, rvolLog, |kaufmanDir|, sessionClock, vixLevelZ, |pdhPdlPos|]
-    const ctx = new Float32Array(8);
+    // Unsigned 9-dim Regime, Macro & Slippage-Room Context
+    // [adxMag, volRatioLog, vpinProxy, rvolLog, |kaufmanDir|, sessionClock, vixLevelZ, |pdhPdlPos|, atrFrictionRoom]
+    const atrBps = (curAtr / Math.max(c, 1e-6)) * 10000;
+    const atrFrictionRoom = clamp(Math.log(Math.max(atrBps, 1.0) / 10.0), -2, 2.5);
+    const ctx = new Float32Array(9);
     ctx[0] = adxMag[t];
     ctx[1] = volRatioLog;
     ctx[2] = vpinProxy;
@@ -753,6 +969,7 @@ export function buildRich30FeatureDataset(
     ctx[5] = sessionClock;
     ctx[6] = vixStats.levelZ[t];
     ctx[7] = Math.abs(pdhPdlPos);
+    ctx[8] = atrFrictionRoom;
     regimeContext[t] = ctx;
 
     if (computeSigs && t >= 12 && (!intradayBounded || sessionId[t] === sessionId[t - 11])) {

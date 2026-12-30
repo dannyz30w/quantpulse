@@ -1119,16 +1119,16 @@ function runStreamedHorizon(cfg: {
     temporal: merit(sTemp),
     asymGbdt: merit(sAsym),
   };
-  const keys6: Array<keyof EnsembleWeights6> = [
+  const keys6 = [
     'logistic',
     'gbdt',
     'mlp',
     'moe',
     'temporal',
     'asymGbdt',
-  ];
+  ] as const;
   let mSum = keys6.reduce((acc, k) => acc + rawMerits[k], 0);
-  const normW: Record<keyof EnsembleWeights6, number> = {
+  const normW: Record<(typeof keys6)[number], number> = {
     logistic: rawMerits.logistic / mSum,
     gbdt: rawMerits.gbdt / mSum,
     mlp: rawMerits.mlp / mSum,

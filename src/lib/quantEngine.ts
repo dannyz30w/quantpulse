@@ -671,6 +671,9 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
     bars5m,
     bars15m,
     dailyBars,
+    bars2m60d,
+    spy2m60d,
+    sector2m60d,
     bars5m60d,
     spy5m60d,
     sectorSymbol,
@@ -678,14 +681,19 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
     bars15m60d,
     spy15m60d,
     sector15m60d,
+    bars30m60d,
+    spy30m60d,
+    sector30m60d,
     bars60m2y,
     spy60m2y,
     sector60m2y,
     daily10y,
     spyDaily10y,
     sectorDaily10y,
+    macro2m,
     macro5m,
     macro15m,
+    macro30m,
     macro60m,
     macro1d,
   } = bundle;
@@ -837,6 +845,10 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
 
   const multiHorizonMoE = runMultiHorizonMoELive({
     sectorEtf: benchmarkSymbol,
+    bars2m: bars2m60d,
+    spy2m: spy2m60d,
+    sector2m: sector2m60d,
+    macro2m,
     bars5m: bars5m60d,
     spy5m: spy5m60d,
     sector5m: sector5m60d,
@@ -845,6 +857,10 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
     spy15m: spy15m60d,
     sector15m: sector15m60d,
     macro15m,
+    bars30m: bars30m60d,
+    spy30m: spy30m60d,
+    sector30m: sector30m60d,
+    macro30m,
     bars60m: bars60m2y,
     spy60m: spy60m2y,
     sector60m: sector60m2y,
@@ -859,14 +875,21 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
     mlReport.multiHorizonMoE = multiHorizonMoE;
   }
 
-  // Dynamically calibrate ML weight by verified OOS edge + 1.32M-bar 3-Horizon MoE authority
+  // Dynamically calibrate ML weight by verified OOS edge + 9.45M-bar 6-Horizon 7-Learner Sniper Tier authority
   const baseWeights = { ...REGIME_WEIGHTS[regime] };
   if (mlReport) {
-    const metaBoost = multiHorizonMoE?.metaLabelerPass ? 0.04 : 0;
+    const tierBoost =
+      multiHorizonMoE?.convictionTier === 'A+_SNIPER'
+        ? 0.12
+        : multiHorizonMoE?.convictionTier === 'STRONG_SIGNAL'
+        ? 0.08
+        : multiHorizonMoE?.convictionTier === 'ACTIVE_SIGNAL' || multiHorizonMoE?.metaLabelerPass
+        ? 0.045
+        : 0;
     baseWeights.ml_pattern_ensemble = clamp(
-      Math.max(mlReport.models.oosAuthorityWeight, multiHorizonMoE ? 0.13 : 0.06) + metaBoost,
+      Math.max(mlReport.models.oosAuthorityWeight, multiHorizonMoE ? 0.15 : 0.06) + tierBoost,
       0.06,
-      0.24
+      0.28
     );
   } else {
     baseWeights.ml_pattern_ensemble = 0;
@@ -1047,28 +1070,36 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
     f9Rationale = `Beta-hedged alpha vs ${benchmarkSymbol} ${avellaneda.residualRelativeStrengthPct >= 0 ? '+' : ''}${avellaneda.residualRelativeStrengthPct.toFixed(2)}% (β=${avellaneda.beta.toFixed(2)}, s=${avellaneda.sScore.toFixed(2)}); Kyle's λ ${avellaneda.kyleLambda} bps/$M (${avellaneda.liquidityGrade}).`;
   }
 
-  // --- Factor 10: 1.32M-Bar 3-Horizon Carver-FDM MoE + Purged Walk-Forward Per-Stock ML + HMM ---
+  // --- Factor 10: 9.45M-Bar 6-Horizon 7-Learner CatBoost-Oblivious MoE + Purged Per-Stock ML + HMM ---
   let f10Score = 0;
   let f10Rationale = 'Historical multi-horizon dataset unavailable for live ML training.';
   if (mlReport) {
     const hmmBias =
       (mlReport.hmm.states[0]?.probability ?? 0.33) -
       (mlReport.hmm.states[2]?.probability ?? 0.33);
+    const tierScale =
+      multiHorizonMoE?.convictionTier === 'A+_SNIPER'
+        ? 1.22
+        : multiHorizonMoE?.convictionTier === 'STRONG_SIGNAL'
+        ? 1.12
+        : multiHorizonMoE?.metaLabelerPass
+        ? 1.04
+        : 0.68;
     const moeScore = multiHorizonMoE
-      ? Math.tanh(((multiHorizonMoE.fusedProbUp - 50) / 50) * 3.8) *
-        (multiHorizonMoE.metaLabelerPass ? 1.05 : 0.72)
+      ? Math.tanh(((multiHorizonMoE.fusedProbUp - 50) / 50) * 3.9) * tierScale
       : mlReport.models.mlAlphaScore;
     f10Score = clamp(
-      0.52 * moeScore + 0.32 * mlReport.models.mlAlphaScore + 0.16 * hmmBias,
+      0.58 * moeScore + 0.28 * mlReport.models.mlAlphaScore + 0.14 * hmmBias,
       -1,
       1
     );
+    const numH = multiHorizonMoE?.totalHorizons ?? 6;
     const barsLabel =
       multiHorizonMoE && multiHorizonMoE.totalTrainingBars >= 3_000_000
-        ? `${(multiHorizonMoE.totalTrainingBars / 1_000_000).toFixed(2)}M-bar 4-Horizon`
-        : '1.32M-bar 3-Horizon';
+        ? `${(multiHorizonMoE.totalTrainingBars / 1_000_000).toFixed(2)}M-bar ${numH}-Horizon`
+        : 'Multi-Horizon';
     f10Rationale = multiHorizonMoE
-      ? `${barsLabel} Carver-FDM 6-Learner MoE (${multiHorizonMoE.fusedProbUp}% UP: 60m ${multiHorizonMoE.p60mProbUp}% | 1D ${multiHorizonMoE.p1dProbUp}%${multiHorizonMoE.p15mProbUp != null ? ` | 15m ${multiHorizonMoE.p15mProbUp}%` : ''} | 5m ${multiHorizonMoE.p5mProbUp}%, Expert: ${multiHorizonMoE.activeExpert.replace('_', ' ')}, Meta-Filter ${multiHorizonMoE.metaLabelerProbPct}% ${multiHorizonMoE.metaLabelerPass ? 'PASS' : 'CAUTION'}) + Per-Stock Purged OOS (${mlReport.models.ensembleProbUp}% UP, AUC ${mlReport.oosMetrics.rocAuc.toFixed(3)}).`
+      ? `${barsLabel} 7-Learner Stack (${multiHorizonMoE.fusedProbUp}% UP, ${multiHorizonMoE.horizonAgreeCount ?? 0}/${numH} Horizons Agree: 2m ${multiHorizonMoE.p2mProbUp ?? '—'}% | 5m ${multiHorizonMoE.p5mProbUp}% | 15m ${multiHorizonMoE.p15mProbUp ?? '—'}% | 30m ${multiHorizonMoE.p30mProbUp ?? '—'}% | 60m ${multiHorizonMoE.p60mProbUp}% | 1D ${multiHorizonMoE.p1dProbUp}%, Tier: ${(multiHorizonMoE.convictionTier ?? 'NO_EDGE_HOLD').replace(/_/g, ' ')}, Meta ${multiHorizonMoE.metaLabelerProbPct}%) + Per-Stock Purged OOS (${mlReport.models.ensembleProbUp}% UP, AUC ${mlReport.oosMetrics.rocAuc.toFixed(3)}).`
       : `Trained on ${mlReport.trainedBars.toLocaleString()} historical 5m bars (${mlReport.oosTestSamples} purged OOS tests, AUC ${mlReport.oosMetrics.rocAuc.toFixed(3)}, PF ${mlReport.oosMetrics.oosProfitFactor.toFixed(2)}). Stacked P(UP) ${mlReport.models.ensembleProbUp}%, HMM: ${mlReport.hmm.currentState.replace('_', ' ')}.`;
   }
 
@@ -1241,11 +1272,17 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
     },
     {
       id: 'ml_pattern_ensemble',
-      name: '1.32M-Bar 3-Horizon MoE & HMM Patterns',
-      shortName: '3H MoE + ML + HMM',
+      name:
+        multiHorizonMoE && multiHorizonMoE.totalTrainingBars >= 8_000_000
+          ? '9.45M-Bar 6-Horizon 7-Learner Sniper Stack'
+          : 'Multi-Horizon MoE & HMM Patterns',
+      shortName:
+        multiHorizonMoE && (multiHorizonMoE.totalHorizons ?? 4) >= 6
+          ? '6H Sniper + HMM'
+          : 'MoE + ML + HMM',
       category: 'Microstructure',
       rawValue: multiHorizonMoE
-        ? `3H ${multiHorizonMoE.fusedProbUp}% UP`
+        ? `6H ${multiHorizonMoE.fusedProbUp}% UP`
         : mlReport
         ? `P(UP) ${mlReport.models.ensembleProbUp}%`
         : 'N/A',
@@ -1253,13 +1290,14 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
       weight: weights.ml_pattern_ensemble,
       weightedContribution: Number((f10Score * weights.ml_pattern_ensemble * 100).toFixed(2)),
       signal: toSignal(f10Score),
-      citation: '1.32M-Bar Carver-FDM MoE (LogReg + Platt-GBDT + Residual MLP + Stage-2 Meta) + HMM',
+      citation:
+        '9.45M-Bar 6-Horizon 7-Learner (LogReg + HistGBDT + CatBoost-Oblivious + MLP + 3-Regime MoE + Temporal + Asym + Cross-Fitted Meta)',
       rationale: f10Rationale,
       metrics: multiHorizonMoE
         ? {
-            '3H Fused': `${multiHorizonMoE.fusedProbUp}% UP`,
-            '60m / 1D': `${multiHorizonMoE.p60mProbUp}% / ${multiHorizonMoE.p1dProbUp}%`,
-            'Meta Filter': `${multiHorizonMoE.metaLabelerProbPct}% ${multiHorizonMoE.metaLabelerPass ? 'PASS' : 'HOLD'}`,
+            '6H Fused': `${multiHorizonMoE.fusedProbUp}% UP`,
+            'Agree': `${multiHorizonMoE.horizonAgreeCount ?? 0}/${multiHorizonMoE.totalHorizons ?? 6}`,
+            'Meta Tier': (multiHorizonMoE.convictionTier ?? 'HOLD').replace('_SIGNAL', ''),
             Expert: multiHorizonMoE.activeExpert.split('_')[0],
           }
         : mlReport
@@ -1348,16 +1386,51 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
     )
   );
 
-  // Final Actionable Signal Verdict
+  // Final Actionable Signal Verdict — Anchored to 9.45M-Bar 6-Horizon Stage-2 Meta-Labeler Conviction Pyramid!
   let verdict: SignalVerdict = 'HOLD';
-  if (compositeScore >= 42 && confidence >= 58) {
-    verdict = 'STRONG BUY';
-  } else if (compositeScore >= 16) {
-    verdict = 'BUY';
-  } else if (compositeScore <= -42 && confidence >= 58) {
-    verdict = 'STRONG SELL';
-  } else if (compositeScore <= -16) {
-    verdict = 'SELL';
+  if (multiHorizonMoE) {
+    const tier = multiHorizonMoE.convictionTier ?? 'NO_EDGE_HOLD';
+    const moeDir = multiHorizonMoE.fusedProbUp >= 50 ? 1 : -1;
+    const moeAligned = compositeScore * moeDir > 0;
+    const moeNeutral = Math.abs(multiHorizonMoE.fusedProbUp - 50) < 3.8;
+
+    if (
+      ((tier === 'A+_SNIPER' || tier === 'STRONG_SIGNAL') &&
+        moeAligned &&
+        compositeScore >= 24 &&
+        confidence >= 55) ||
+      (compositeScore >= 45 && confidence >= 60 && (moeAligned || moeNeutral))
+    ) {
+      verdict = 'STRONG BUY';
+    } else if (
+      ((tier === 'A+_SNIPER' || tier === 'STRONG_SIGNAL') &&
+        moeAligned &&
+        compositeScore <= -24 &&
+        confidence >= 55) ||
+      (compositeScore <= -45 && confidence >= 60 && (moeAligned || moeNeutral))
+    ) {
+      verdict = 'STRONG SELL';
+    } else if (
+      (tier !== 'NO_EDGE_HOLD' && moeAligned && compositeScore >= 14) ||
+      (compositeScore >= 26 && confidence >= 56 && (moeAligned || moeNeutral))
+    ) {
+      verdict = 'BUY';
+    } else if (
+      (tier !== 'NO_EDGE_HOLD' && moeAligned && compositeScore <= -14) ||
+      (compositeScore <= -26 && confidence >= 56 && (moeAligned || moeNeutral))
+    ) {
+      verdict = 'SELL';
+    }
+  } else {
+    if (compositeScore >= 42 && confidence >= 58) {
+      verdict = 'STRONG BUY';
+    } else if (compositeScore >= 16) {
+      verdict = 'BUY';
+    } else if (compositeScore <= -42 && confidence >= 58) {
+      verdict = 'STRONG SELL';
+    } else if (compositeScore <= -16) {
+      verdict = 'SELL';
+    }
   }
 
   // Warnings for Trader Discipline

@@ -134,23 +134,23 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
         </div>
 
         <span className="text-[11px] font-mono text-slate-400">
-          Global MoE: <strong className="text-cyan-300">{(multiHorizonMoE?.totalTrainingBars ?? 1328330).toLocaleString()}</strong> bars ({multiHorizonMoE?.universeTickers ?? 110} tickers) • Stock OOS:{' '}
+          Global 6H Stack: <strong className="text-cyan-300">{(multiHorizonMoE?.totalTrainingBars ?? 9450216).toLocaleString()}</strong> bars ({multiHorizonMoE?.universeTickers ?? 407} feeds) • Stock OOS:{' '}
           <strong className="text-slate-200">{mlReport.oosTestSamples.toLocaleString()}</strong> purged tests ({mlReport.trainingTimeMs}ms)
         </span>
       </div>
 
-      {/* Row 0: 3.99M-Bar 4-Horizon Carver-FDM 6-Learner Mixture-of-Experts + Stage-2 Meta-Labeling Command Deck */}
+      {/* Row 0: 9.45M-Bar 6-Horizon 7-Learner CatBoost-Oblivious + MoE + Cross-Fitted Stage-2 Meta-Labeling Command Deck */}
       {multiHorizonMoE && (
         <div className="rounded-xl bg-gradient-to-br from-cyan-950/35 via-[#0B101B] to-emerald-950/20 border border-cyan-500/30 p-4 flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 font-mono text-[10px] font-bold uppercase tracking-wider">
                 {multiHorizonMoE.totalTrainingBars >= 3_000_000
-                  ? `${(multiHorizonMoE.totalTrainingBars / 1_000_000).toFixed(2)}M-Bar 4H Champion MoE`
+                  ? `${(multiHorizonMoE.totalTrainingBars / 1_000_000).toFixed(2)}M-Bar ${multiHorizonMoE.totalHorizons ?? 6}H 7-Learner Stack`
                   : 'Multi-Horizon Champion MoE'}
               </span>
               <h3 className="text-xs sm:text-sm font-semibold text-white">
-                4-Horizon Carver Log-Odds FDM + 6-Learner Stack + Stage-2 Meta-Labeler
+                6-Horizon Carver FDM + CatBoost Oblivious GBDT + 3-Regime MoE + Cross-Fitted Meta-Ensemble
               </h3>
               <span className="text-[10px] font-mono text-slate-400">
                 (Sector ETF: <strong className="text-cyan-300">{multiHorizonMoE.sectorEtf}</strong>
@@ -169,15 +169,32 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
             </div>
 
             <div className="flex items-center gap-2 font-mono text-xs flex-wrap">
+              {multiHorizonMoE.horizonAgreeCount != null && (
+                <span className="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-400/35 font-bold">
+                  {multiHorizonMoE.horizonAgreeCount}/{multiHorizonMoE.totalHorizons ?? 6} Horizons Agree
+                </span>
+              )}
               <span
                 className={`px-2 py-0.5 rounded border font-bold ${
-                  multiHorizonMoE.metaLabelerPass
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                  multiHorizonMoE.convictionTier === 'A+_SNIPER'
+                    ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/60'
+                    : multiHorizonMoE.convictionTier === 'STRONG_SIGNAL'
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/45'
+                    : multiHorizonMoE.metaLabelerPass
+                    ? 'bg-cyan-500/15 text-cyan-200 border-cyan-400/40'
                     : 'bg-amber-500/15 text-amber-300 border-amber-500/40'
                 }`}
               >
-                Stage-2 Meta: {multiHorizonMoE.metaLabelerProbPct}%{' '}
-                {multiHorizonMoE.metaLabelerPass ? 'PASS' : 'CAUTION'}
+                {multiHorizonMoE.convictionTier === 'A+_SNIPER'
+                  ? `A+ SNIPER TIER`
+                  : multiHorizonMoE.convictionTier === 'STRONG_SIGNAL'
+                  ? `STRONG TIER`
+                  : multiHorizonMoE.metaLabelerPass
+                  ? `ACTIVE TIER`
+                  : `META HOLD`}
+                {multiHorizonMoE.expectedTierAccuracyPct != null
+                  ? ` (${multiHorizonMoE.expectedTierAccuracyPct.toFixed(1)}% OOS)`
+                  : ` • Meta ${multiHorizonMoE.metaLabelerProbPct}%`}
               </span>
               <span className="px-2 py-0.5 rounded bg-purple-500/15 text-purple-200 border border-purple-400/35 font-semibold">
                 Expert: {multiHorizonMoE.activeExpert.replace('_', ' ')} ({multiHorizonMoE.expertGates.trendingPct}T/{multiHorizonMoE.expertGates.meanRevertingPct}MR/{multiHorizonMoE.expertGates.highVolPct}HV)
@@ -185,9 +202,12 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
             </div>
           </div>
 
+          {/* 6-Horizon Multi-Scale Probability Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 font-mono text-xs">
             <div className="bg-[#070A10]/90 rounded-lg p-2.5 border border-cyan-500/35 col-span-2">
-              <div className="text-[10px] text-cyan-300 uppercase">4H Carver-FDM Fused</div>
+              <div className="text-[10px] text-cyan-300 uppercase">
+                {multiHorizonMoE.totalHorizons ?? 6}H Carver-FDM Fused
+              </div>
               <div className="flex items-baseline justify-between mt-0.5 gap-1">
                 <span
                   className={`text-lg font-extrabold ${
@@ -201,49 +221,47 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
                   {multiHorizonMoE.fusedProbUp.toFixed(1)}% UP
                 </span>
                 <span className="text-[9px] text-slate-400 truncate">
-                  {multiHorizonMoE.fusionFormula ?? '40% 60m • 26% 1D • 20% 15m • 14% 5m'}
+                  Meta Quality {multiHorizonMoE.metaLabelerProbPct}%
                 </span>
               </div>
-              <div className="text-[10px] text-slate-500 mt-0.5">
-                Held-Out: WR {multiHorizonMoE.heldOutBenchmarks.fused5mWinRate}% • PF{' '}
-                {multiHorizonMoE.heldOutBenchmarks.fused5mPf} • Sh{' '}
-                {multiHorizonMoE.heldOutBenchmarks.fused5mSharpe}
+              <div className="text-[9px] text-slate-400 truncate mt-0.5">
+                {multiHorizonMoE.fusionFormula ?? '6-Horizon Log-Odds Stack'}
               </div>
             </div>
 
             <div className="bg-[#070A10]/90 rounded-lg p-2.5 border border-slate-800">
-              <div className="text-[10px] text-slate-400">2Y 60m MoE</div>
+              <div className="text-[10px] text-slate-400">60d 2m Micro</div>
               <div
                 className={`text-sm font-bold mt-0.5 ${
-                  multiHorizonMoE.p60mProbUp >= 52
+                  (multiHorizonMoE.p2mProbUp ?? 50) >= 52
                     ? 'text-emerald-400'
-                    : multiHorizonMoE.p60mProbUp <= 48
+                    : (multiHorizonMoE.p2mProbUp ?? 50) <= 48
                     ? 'text-rose-400'
                     : 'text-slate-200'
                 }`}
               >
-                {multiHorizonMoE.p60mProbUp.toFixed(1)}% UP
+                {(multiHorizonMoE.p2mProbUp ?? multiHorizonMoE.p5mProbUp).toFixed(1)}% UP
               </div>
               <div className="text-[9px] text-emerald-400/80">
-                1.49M bars • PF {multiHorizonMoE.heldOutBenchmarks.hourlyPf}
+                2.40M bars{multiHorizonMoE.heldOutBenchmarks.micro2mSniperAcc ? ` • ${multiHorizonMoE.heldOutBenchmarks.micro2mSniperAcc}% Sn` : ''}
               </div>
             </div>
 
             <div className="bg-[#070A10]/90 rounded-lg p-2.5 border border-slate-800">
-              <div className="text-[10px] text-slate-400">10Y Daily MoE</div>
+              <div className="text-[10px] text-slate-400">60d 5m Intra</div>
               <div
                 className={`text-sm font-bold mt-0.5 ${
-                  multiHorizonMoE.p1dProbUp >= 52
+                  multiHorizonMoE.p5mProbUp >= 52
                     ? 'text-emerald-400'
-                    : multiHorizonMoE.p1dProbUp <= 48
+                    : multiHorizonMoE.p5mProbUp <= 48
                     ? 'text-rose-400'
                     : 'text-slate-200'
                 }`}
               >
-                {multiHorizonMoE.p1dProbUp.toFixed(1)}% UP
+                {multiHorizonMoE.p5mProbUp.toFixed(1)}% UP
               </div>
               <div className="text-[9px] text-emerald-400/80">
-                697k bars • PF {multiHorizonMoE.heldOutBenchmarks.dailyPf}
+                1.90M bars{multiHorizonMoE.heldOutBenchmarks.intraday5mHcAcc ? ` • ${multiHorizonMoE.heldOutBenchmarks.intraday5mHcAcc}% HC` : ''}
               </div>
             </div>
 
@@ -261,44 +279,162 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
                 {(multiHorizonMoE.p15mProbUp ?? multiHorizonMoE.p5mProbUp).toFixed(1)}% UP
               </div>
               <div className="text-[9px] text-emerald-400/80">
-                {multiHorizonMoE.heldOutBenchmarks.swing15mAuc
-                  ? `HO AUC ${multiHorizonMoE.heldOutBenchmarks.swing15mAuc.toFixed(3)}`
-                  : '452k bars'}
+                635k bars{multiHorizonMoE.heldOutBenchmarks.swing15mHcAcc ? ` • ${multiHorizonMoE.heldOutBenchmarks.swing15mHcAcc}% HC` : ''}
               </div>
             </div>
 
             <div className="bg-[#070A10]/90 rounded-lg p-2.5 border border-slate-800">
-              <div className="text-[10px] text-slate-400">60d 5m Micro</div>
+              <div className="text-[10px] text-slate-400">60d 30m Sess</div>
               <div
                 className={`text-sm font-bold mt-0.5 ${
-                  multiHorizonMoE.p5mProbUp >= 52
+                  (multiHorizonMoE.p30mProbUp ?? 50) >= 52
                     ? 'text-emerald-400'
-                    : multiHorizonMoE.p5mProbUp <= 48
+                    : (multiHorizonMoE.p30mProbUp ?? 50) <= 48
                     ? 'text-rose-400'
                     : 'text-slate-200'
                 }`}
               >
-                {multiHorizonMoE.p5mProbUp.toFixed(1)}% UP
+                {(multiHorizonMoE.p30mProbUp ?? multiHorizonMoE.p60mProbUp).toFixed(1)}% UP
               </div>
-              <div className="text-[9px] text-slate-500">1.35M bars</div>
+              <div className="text-[9px] text-emerald-400/80">
+                {multiHorizonMoE.heldOutBenchmarks.session30mAuc
+                  ? `AUC ${multiHorizonMoE.heldOutBenchmarks.session30mAuc.toFixed(3)}`
+                  : '318k bars'}
+              </div>
             </div>
 
             <div className="bg-[#070A10]/90 rounded-lg p-2.5 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Temporal Net</div>
-              <div className="text-sm font-bold text-cyan-300 mt-0.5">
-                {(multiHorizonMoE.subModels.temporalNetProbUp ?? multiHorizonMoE.subModels.residualMlpProbUp).toFixed(1)}%
+              <div className="text-[10px] text-slate-400">2Y 60m Macro</div>
+              <div
+                className={`text-sm font-bold mt-0.5 ${
+                  multiHorizonMoE.p60mProbUp >= 52
+                    ? 'text-emerald-400'
+                    : multiHorizonMoE.p60mProbUp <= 48
+                    ? 'text-rose-400'
+                    : 'text-slate-200'
+                }`}
+              >
+                {multiHorizonMoE.p60mProbUp.toFixed(1)}% UP
               </div>
-              <div className="text-[9px] text-slate-500">18d Trajectory</div>
+              <div className="text-[9px] text-slate-400">2.07M bars</div>
             </div>
 
             <div className="bg-[#070A10]/90 rounded-lg p-2.5 border border-slate-800">
-              <div className="text-[10px] text-slate-400">Asym L/S GBDT</div>
-              <div className="text-sm font-bold text-cyan-300 mt-0.5">
-                {(multiHorizonMoE.subModels.asymGbdtProbUp ?? multiHorizonMoE.subModels.plattGbdtProbUp).toFixed(1)}%
+              <div className="text-[10px] text-slate-400">25Y 1D Crash</div>
+              <div
+                className={`text-sm font-bold mt-0.5 ${
+                  multiHorizonMoE.p1dProbUp >= 52
+                    ? 'text-emerald-400'
+                    : multiHorizonMoE.p1dProbUp <= 48
+                    ? 'text-rose-400'
+                    : 'text-slate-200'
+                }`}
+              >
+                {multiHorizonMoE.p1dProbUp.toFixed(1)}% UP
               </div>
-              <div className="text-[9px] text-slate-500">Dual Hunter</div>
+              <div className="text-[9px] text-emerald-400/80">
+                2.12M • {multiHorizonMoE.heldOutBenchmarks.dailyHcAcc}% HC
+              </div>
             </div>
           </div>
+
+          {/* 7-Learner Orthogonal Sub-Model Strip + Zero-Bias Locked Held-Out Conviction Pyramid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 font-mono text-[10px]">
+            {[
+              { label: '1. Elastic LogReg', val: multiHorizonMoE.subModels.logisticProbUp },
+              { label: '2. Platt HistGBDT', val: multiHorizonMoE.subModels.plattGbdtProbUp },
+              {
+                label: '3. CatBoost Obliv.',
+                val:
+                  multiHorizonMoE.subModels.catObliviousProbUp ??
+                  multiHorizonMoE.subModels.plattGbdtProbUp,
+              },
+              { label: '4. Residual MLP', val: multiHorizonMoE.subModels.residualMlpProbUp },
+              { label: '5. 3-Regime MoE', val: multiHorizonMoE.subModels.moeProbUp },
+              {
+                label: '6. 18d Temporal',
+                val:
+                  multiHorizonMoE.subModels.temporalNetProbUp ??
+                  multiHorizonMoE.subModels.residualMlpProbUp,
+              },
+              {
+                label: '7. Dual Asym L/S',
+                val:
+                  multiHorizonMoE.subModels.asymGbdtProbUp ??
+                  multiHorizonMoE.subModels.plattGbdtProbUp,
+              },
+            ].map((lrn) => (
+              <div
+                key={lrn.label}
+                className="bg-[#070A10]/80 border border-slate-800/80 rounded px-2 py-1.5 flex items-center justify-between"
+              >
+                <span className="text-slate-400 truncate mr-1">{lrn.label}</span>
+                <span
+                  className={
+                    lrn.val >= 51.5
+                      ? 'text-emerald-400 font-bold'
+                      : lrn.val <= 48.5
+                      ? 'text-rose-400 font-bold'
+                      : 'text-slate-200 font-semibold'
+                  }
+                >
+                  {lrn.val.toFixed(1)}%
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {multiHorizonMoE.tierBenchmarks && multiHorizonMoE.tierBenchmarks.length >= 4 && (
+            <div className="bg-[#070A10]/90 border border-slate-800/90 rounded-lg p-2.5 font-mono text-[10px]">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-slate-400 mb-1.5">
+                <span className="uppercase tracking-wider text-cyan-300 font-semibold">
+                  Zero-Bias Locked Held-Out Test [75% → 100%] Conviction Pyramid (1:1 Sym Acc • TP ≥ SL • 2 bps Cost)
+                </span>
+                <span>52 Causal Features • 24-Bar Purge Embargo</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+                {multiHorizonMoE.tierBenchmarks.map((tb, idx) => {
+                  const isActiveTier =
+                    (idx === 3 && multiHorizonMoE.convictionTier === 'A+_SNIPER') ||
+                    (idx === 2 && multiHorizonMoE.convictionTier === 'STRONG_SIGNAL') ||
+                    (idx === 1 && multiHorizonMoE.convictionTier === 'ACTIVE_SIGNAL') ||
+                    (idx === 0 &&
+                      (!multiHorizonMoE.convictionTier ||
+                        multiHorizonMoE.convictionTier === 'NO_EDGE_HOLD'));
+                  return (
+                    <div
+                      key={tb.tier}
+                      className={`rounded p-2 border ${
+                        isActiveTier
+                          ? 'border-cyan-400/60 bg-cyan-500/10'
+                          : 'border-slate-800/80 bg-[#0B0F17]/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-slate-200 font-semibold truncate">{tb.tier}</span>
+                        {isActiveTier && (
+                          <span className="px-1.5 py-0.2 rounded bg-cyan-500/25 text-cyan-200 text-[9px] font-bold">
+                            LIVE
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-baseline justify-between mt-1">
+                        <span className="text-sm font-extrabold text-emerald-400">
+                          {tb.symDirectionalAccPct.toFixed(2)}% Acc
+                        </span>
+                        <span className="text-slate-400">
+                          PF {tb.profitFactor.toFixed(2)} • Sh {tb.sharpe.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="text-[9px] text-slate-500 mt-0.5">
+                        {tb.trades.toLocaleString()} OOS trades • R:R {tb.rewardToRiskRatio}:1
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

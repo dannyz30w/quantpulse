@@ -60,6 +60,17 @@ export interface RegimeExpertBundle {
   trainSamples: number;
 }
 
+export interface ObliviousTree {
+  splits: Array<{ f: number; thr: number }>; // length = depth (e.g. 4)
+  leaves: number[]; // length = 2^depth (e.g. 16)
+}
+
+export interface ObliviousGBDT {
+  trees: ObliviousTree[];
+  lr: number;
+  depth: number;
+}
+
 export interface EnsembleWeights6 {
   logistic: number;
   gbdt: number;
@@ -67,10 +78,11 @@ export interface EnsembleWeights6 {
   moe: number;
   temporal?: number;
   asymGbdt?: number;
+  oblivious?: number;
 }
 
 export interface MoEMetaBundle {
-  horizonName: '5m' | '15m' | '60m' | '1d';
+  horizonName: '2m' | '5m' | '15m' | '30m' | '60m' | '1d';
   scaler: StandardScaler;
   featureMask: number[]; // 1 = statistically verified feature, 0 = pruned noise
   globalLogistic: LinearHeadModel;
@@ -81,12 +93,17 @@ export interface MoEMetaBundle {
   temporalScaler?: StandardScaler;
   temporalNet?: ResidualMLP; // Learner 5: Causal 18-dim Multi-Scale Trajectory Network
   asymGbdt?: DualAsymmetricGBDT; // Learner 6: Dual Long-Hunter / Short-Hunter GBDT Pair
+  obliviousGbdt?: ObliviousGBDT; // Learner 7: CatBoost-Style Symmetric Oblivious Interaction Trees
+  obliviousTemp?: number;
   isotonic?: IsotonicCalibrator; // PAVA Monotonic Probability Calibrator
   metaScaler: StandardScaler;
-  metaFilter: LinearHeadModel; // Stage-2 López de Prado Meta-Labeler P(trade wins)
+  metaFilter: LinearHeadModel; // Stage-2 López de Prado Linear Meta-Labeler
+  metaGbdt?: HistogramGBDT; // Stage-2 López de Prado Non-Linear Meta-GBDT
   ensembleWeights: EnsembleWeights6;
   optimalDecisionThreshold: number;
+  optimalStrongThreshold?: number;
   optimalMetaThreshold: number;
+  optimalStrongMetaThreshold?: number;
   tpMult?: number;
   slMult?: number;
 }
@@ -863,6 +880,206 @@ export function predictDualAsymmetricGBDT(
 }
 
 // ============================================================================
+// 4B. CATBOOST-STYLE SYMMETRIC OBLIVIOUS DECISION TREES (LEARNER 7)
+// ============================================================================
+
+export function trainObliviousGBDT(params: {
+  scaledX: Float32Array[];
+  y: Uint8Array;
+  weights: Float32Array;
+  dim: number;
+  numTrees?: number;
+  depth?: number;
+  lr?: number;
+  regLambda?: number;
+  colSubsample?: number;
+  activeMask?: number[];
+  seedOffset?: number;
+}): ObliviousGBDT {
+  const {
+    scaledX,
+    y,
+    weights,
+    dim,
+    numTrees = 44,
+    depth = 4,
+    lr = 0.06,
+    regLambda = 105,
+    colSubsample = 0.76,
+    activeMask,
+    seedOffset = 41,
+  } = params;
+
+  const n = scaledX.length;
+  if (n < 80) return { trees: [], lr, depth };
+
+  let posW = 0;
+  let negW = 0;
+  for (let i = 0; i < n; i++) {
+    if (y[i] === 1) posW += weights[i];
+    else negW += weights[i];
+  }
+  const posScale = posW > 1e-6 ? (posW + negW) / (2 * posW) : 1;
+  const negScale = negW > 1e-6 ? (posW + negW) / (2 * negW) : 1;
+  const effW = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    effW[i] = weights[i] * (y[i] === 1 ? posScale : negScale);
+  }
+
+  const F = new Float64Array(n);
+  const g = new Float64Array(n);
+  const h = new Float64Array(n);
+  const bucket = new Int32Array(n);
+  const trees: ObliviousTree[] = [];
+  const numThr = HIST_THRESHOLDS.length;
+
+  let seed = (4242 + seedOffset * 8191) >>> 0;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  for (let t = 0; t < numTrees; t++) {
+    for (let i = 0; i < n; i++) {
+      const p = sigmoid(F[i]);
+      g[i] = (p - y[i]) * effW[i];
+      h[i] = Math.max(p * (1 - p), 0.04) * effW[i];
+    }
+
+    const colMask = new Uint8Array(dim);
+    let enabled = 0;
+    for (let f = 0; f < dim; f++) {
+      if (activeMask && activeMask[f] === 0) continue;
+      if (nextRand() <= colSubsample) {
+        colMask[f] = 1;
+        enabled++;
+      }
+    }
+    if (enabled < 4) {
+      for (let f = 0; f < dim; f++) {
+        if (!activeMask || activeMask[f] === 1) colMask[f] = 1;
+      }
+    }
+
+    bucket.fill(0);
+    const splits: Array<{ f: number; thr: number }> = [];
+
+    for (let d = 0; d < depth; d++) {
+      const numNodes = 1 << d;
+      const totG = new Float64Array(numNodes);
+      const totH = new Float64Array(numNodes);
+      for (let i = 0; i < n; i++) {
+        const nd = bucket[i];
+        totG[nd] += g[i];
+        totH[nd] += h[i];
+      }
+      let parentScore = 0;
+      for (let nd = 0; nd < numNodes; nd++) {
+        parentScore += (totG[nd] * totG[nd]) / (totH[nd] + regLambda);
+      }
+
+      const stride = numThr + 1;
+      const binG = new Float64Array(numNodes * stride);
+      const binH = new Float64Array(numNodes * stride);
+
+      let bestGain = 1e-4;
+      let bestF = -1;
+      let bestThr = 0;
+
+      for (let f = 0; f < dim; f++) {
+        if (colMask[f] === 0) continue;
+        // Avoid repeating exact same feature at multiple oblivious depths when alternatives exist
+        if (splits.some((s) => s.f === f)) continue;
+
+        binG.fill(0);
+        binH.fill(0);
+        for (let i = 0; i < n; i++) {
+          const v = scaledX[i][f];
+          let b: number;
+          if (v <= 0.0) {
+            if (v <= -1.0) b = v <= -1.6 ? 0 : 1;
+            else b = v <= -0.45 ? 2 : 3;
+          } else {
+            if (v <= 1.0) b = v <= 0.45 ? 4 : 5;
+            else b = v <= 1.6 ? 6 : 7;
+          }
+          const off = bucket[i] * stride + b;
+          binG[off] += g[i];
+          binH[off] += h[i];
+        }
+
+        const gL = new Float64Array(numNodes);
+        const hL = new Float64Array(numNodes);
+        for (let ti = 0; ti < numThr; ti++) {
+          let splitScore = 0;
+          for (let nd = 0; nd < numNodes; nd++) {
+            const off = nd * stride + ti;
+            gL[nd] += binG[off];
+            hL[nd] += binH[off];
+            const gR = totG[nd] - gL[nd];
+            const hR = totH[nd] - hL[nd];
+            splitScore +=
+              (gL[nd] * gL[nd]) / (hL[nd] + regLambda) +
+              (gR * gR) / (hR + regLambda);
+          }
+          const gain = splitScore - parentScore;
+          if (gain > bestGain) {
+            bestGain = gain;
+            bestF = f;
+            bestThr = HIST_THRESHOLDS[ti];
+          }
+        }
+      }
+
+      if (bestF === -1) break;
+      splits.push({ f: bestF, thr: bestThr });
+      for (let i = 0; i < n; i++) {
+        bucket[i] = (bucket[i] << 1) | (scaledX[i][bestF] > bestThr ? 1 : 0);
+      }
+    }
+
+    if (splits.length === 0) break;
+    const numLeaves = 1 << splits.length;
+    const lG = new Float64Array(numLeaves);
+    const lH = new Float64Array(numLeaves);
+    for (let i = 0; i < n; i++) {
+      const lf = bucket[i];
+      lG[lf] += g[i];
+      lH[lf] += h[i];
+    }
+    const leaves = new Array<number>(numLeaves);
+    for (let lf = 0; lf < numLeaves; lf++) {
+      leaves[lf] = Number(clamp(-lG[lf] / (lH[lf] + regLambda), -1.1, 1.1).toFixed(5));
+    }
+    trees.push({ splits, leaves });
+
+    for (let i = 0; i < n; i++) {
+      F[i] += lr * leaves[bucket[i]];
+    }
+  }
+
+  return { trees, lr, depth };
+}
+
+export function predictObliviousGBDT(
+  model: ObliviousGBDT | undefined,
+  scaledRow: Float32Array | number[]
+): number {
+  if (!model || model.trees.length === 0) return 0.5;
+  let score = 0;
+  for (let t = 0; t < model.trees.length; t++) {
+    const tr = model.trees[t];
+    let idx = 0;
+    for (let d = 0; d < tr.splits.length; d++) {
+      const sp = tr.splits[d];
+      idx = (idx << 1) | ((scaledRow[sp.f] ?? 0) > sp.thr ? 1 : 0);
+    }
+    score += model.lr * (tr.leaves[idx] ?? 0);
+  }
+  return sigmoid(score);
+}
+
+// ============================================================================
 // 5. PAVA MONOTONIC ISOTONIC PROBABILITY CALIBRATOR
 // ============================================================================
 
@@ -1070,18 +1287,27 @@ export function predictFull6LearnerBundle(
     ? predictDualAsymmetricGBDT(bundle.asymGbdt, x)
     : 0.5;
 
+  const rawObliv = bundle.obliviousGbdt
+    ? predictObliviousGBDT(bundle.obliviousGbdt, x)
+    : 0.5;
+  const pObliv = bundle.obliviousGbdt
+    ? sigmoid((bundle.obliviousTemp ?? 1.0) * logit(rawObliv))
+    : 0.5;
+
   const w = bundle.ensembleWeights;
   const wTemp = w.temporal ?? 0;
   const wAsym = w.asymGbdt ?? 0;
+  const wObliv = w.oblivious ?? 0;
 
-  // Bounded probability combination prevents high-variance neural logits from drowning out calibrated MoE & LogReg!
+  // Bounded probability combination prevents high-variance neural logits from drowning out calibrated MoE & trees!
   const pPreIso = clamp(
     w.logistic * pLog +
       w.gbdt * pGbdt +
       w.mlp * pMlp +
       w.moe * moeOut.probUp +
       wTemp * pTemp +
-      wAsym * pAsym,
+      wAsym * pAsym +
+      wObliv * pObliv,
     0.05,
     0.95
   );
@@ -1094,14 +1320,16 @@ export function predictFull6LearnerBundle(
     pMoe: moeOut.probUp,
     pTemp,
     pAsym,
+    pObliv,
     pPrimary: pUp,
     ctx,
     rawAlphaRow: rawFeatures,
   });
-  const pMeta = predictLinearHead(
-    bundle.metaFilter,
-    scaleRowInto(metaVec, bundle.metaScaler)
-  );
+  const scaledMetaVec = scaleRowInto(metaVec, bundle.metaScaler);
+  const pMetaLog = predictLinearHead(bundle.metaFilter, scaledMetaVec);
+  const pMeta = bundle.metaGbdt
+    ? clamp(0.42 * pMetaLog + 0.58 * predictHistogramGBDT(bundle.metaGbdt, scaledMetaVec), 0.05, 0.95)
+    : pMetaLog;
 
   return {
     pUp,
@@ -1112,6 +1340,7 @@ export function predictFull6LearnerBundle(
     pMoe: moeOut.probUp,
     pTemp,
     pAsym,
+    pObliv,
     activeExpert: moeOut.activeExpert,
     gateWeights: moeOut.gateWeights,
     pMeta,
@@ -1119,8 +1348,8 @@ export function predictFull6LearnerBundle(
 }
 
 /**
- * Constructs the 12-dim Stage-2 Meta-Labeling Quality Feature Vector (López de Prado AFML Ch. 3).
- * Predicts whether a Stage-1 Directional signal will SUCCEED (1) or FAIL (0).
+ * Constructs the 14-dim Stage-2 Meta-Labeling Quality Feature Vector (López de Prado AFML Ch. 3).
+ * Predicts whether a Stage-1 Directional signal will SUCCEED (1) or FAIL (0) via Linear + Meta-GBDT.
  */
 export function buildMetaFeatureVector(params: {
   pLog: number;
@@ -1129,6 +1358,7 @@ export function buildMetaFeatureVector(params: {
   pMoe: number;
   pTemp?: number;
   pAsym?: number;
+  pObliv?: number;
   pPrimary: number;
   ctx: Float32Array | number[];
   rawAlphaRow: Float32Array | number[];
@@ -1141,13 +1371,14 @@ export function buildMetaFeatureVector(params: {
     pMoe,
     pTemp = pPrimary,
     pAsym = pPrimary,
+    pObliv = pPrimary,
     ctx,
     rawAlphaRow,
   } = params;
   const dir = pPrimary >= 0.5 ? 1 : -1;
   const mag = Math.abs(pPrimary - 0.5) * 2; // [0, 1]
 
-  // Continuous agreement & dispersion across all 6 diverse learners
+  // Continuous agreement & dispersion across all 7 diverse learners
   const votes = [
     pLog - 0.5,
     pGbdt - 0.5,
@@ -1155,6 +1386,7 @@ export function buildMetaFeatureVector(params: {
     pMoe - 0.5,
     pTemp - 0.5,
     pAsym - 0.5,
+    pObliv - 0.5,
   ];
   let agreeCount = 0;
   let dispersion = 0;
@@ -1168,7 +1400,7 @@ export function buildMetaFeatureVector(params: {
   const secAlign = Math.tanh((rawAlphaRow[5] ?? 0) * dir);
   const vixAlign = Math.tanh((rawAlphaRow[35] ?? 0) * dir);
 
-  const out = new Float32Array(12);
+  const out = new Float32Array(14);
   out[0] = mag;
   out[1] = consensus;
   out[2] = ctx[1] ?? 0; // Realized Vol Ratio
@@ -1181,5 +1413,7 @@ export function buildMetaFeatureVector(params: {
   out[9] = secAlign;
   out[10] = ctx[6] ?? 0; // Macro VIX Level Z
   out[11] = vixAlign; // Macro VIX Crush alignment with trade direction
+  out[12] = ctx[7] ?? 0.5; // Structural |PDH/PDL| Distance
+  out[13] = ctx[8] ?? 0.0; // Bar ATR vs 2bps Friction Room
   return out;
 }

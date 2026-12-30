@@ -16,10 +16,12 @@ type DatasetSpec = {
 };
 
 const SPECS: DatasetSpec[] = [
+  { dir: '2m_60d', interval: '2m', range: '60d' },
   { dir: '5m_60d', interval: '5m', range: '60d' },
   { dir: '15m_60d', interval: '15m', range: '60d' },
+  { dir: '30m_60d', interval: '30m', range: '60d' },
   { dir: '60m_2y', interval: '60m', range: '730d' },
-  { dir: '1d_10y', interval: '1d', range: '10y' },
+  { dir: '1d_25y', interval: '1d', range: '25y' },
 ];
 
 async function fetchYahoo(symbol: string, interval: string, range: string): Promise<OHLCVBar[]> {
@@ -118,7 +120,7 @@ async function runPool<T>(
 async function main() {
   const uniqueSymbols = TRAINING_UNIVERSE;
   console.log(
-    `Downloading ${uniqueSymbols.length} institutional tickers + macro/VIX/rates feeds across 4 horizons (5m 60d, 15m 60d, 60m 2y, 1d 10y)...\n`
+    `Downloading ${uniqueSymbols.length} institutional tickers + macro/VIX/rates feeds across 6 horizons (2m 60d, 5m 60d, 15m 60d, 30m 60d, 60m 2y, 1d 25y)...\n`
   );
 
   const totals: Record<string, { files: number; bars: number }> = {};
@@ -129,7 +131,7 @@ async function main() {
     let files = 0;
     let totalBars = 0;
 
-    await runPool(uniqueSymbols, 8, async (sym) => {
+    await runPool(uniqueSymbols, 14, async (sym) => {
       // Support both legacy `${sym}.json` and safe `symbolToCacheFilename(sym)`
       const safeName = symbolToCacheFilename(sym);
       const filePath = path.join(outDir, safeName);

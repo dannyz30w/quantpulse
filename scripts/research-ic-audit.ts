@@ -171,25 +171,37 @@ function auditHorizon(
   });
 }
 
-auditHorizon('5-MINUTE INTRADAY (60 DAYS, ~1.35M BARS)', '5m_60d', {
+auditHorizon('2-MINUTE MICROSTRUCTURE (60 DAYS, ~2.40M BARS)', '2m_60d', {
+  horizon: 18,
+  barrierMult: 1.25,
+  intradaySessionBounded: true,
+});
+
+auditHorizon('5-MINUTE INTRADAY (60 DAYS, ~1.90M BARS)', '5m_60d', {
   horizon: 14,
   barrierMult: 1.25,
   intradaySessionBounded: true,
 });
 
-auditHorizon('15-MINUTE INTRADAY SWING (60 DAYS, ~452k BARS)', '15m_60d', {
+auditHorizon('15-MINUTE INTRADAY SWING (60 DAYS, ~635k BARS)', '15m_60d', {
   horizon: 10,
   barrierMult: 1.35,
   intradaySessionBounded: true,
 });
 
-auditHorizon('60-MINUTE MULTI-REGIME (2 YEARS, ~1.49M BARS)', '60m_2y', {
+auditHorizon('30-MINUTE SESSION SWING (60 DAYS, ~318k BARS)', '30m_60d', {
+  horizon: 8,
+  barrierMult: 1.4,
+  intradaySessionBounded: false,
+});
+
+auditHorizon('60-MINUTE MULTI-REGIME (2 YEARS, ~2.07M BARS)', '60m_2y', {
   horizon: 10,
   barrierMult: 1.4,
   intradaySessionBounded: false,
 });
 
-auditHorizon('DAILY MACRO STRUCTURAL (10 YEARS, ~697k BARS)', '1d_10y', {
+auditHorizon('DAILY 25-YEAR MULTI-CRASH STRUCTURAL (25 YEARS, ~2.12M BARS)', '1d_25y', {
   horizon: 10,
   barrierMult: 1.5,
   intradaySessionBounded: false,

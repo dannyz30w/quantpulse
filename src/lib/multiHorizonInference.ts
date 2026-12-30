@@ -5,12 +5,25 @@ import {
 import {
   logit,
   predictFull6LearnerBundle,
+  predictHistogramGBDT,
+  predictLinearHead,
+  predictObliviousGBDT,
+  scaleRowInto,
   sigmoid,
+  type HistogramGBDT,
+  type LinearHeadModel,
   type MoEMetaBundle,
+  type ObliviousGBDT,
+  type StandardScaler,
 } from './moeMetaEngine';
 import { clamp } from './quantMath';
 import rawMoEBundle from './trainedMoEBundle.json';
-import type { MultiHorizonMoEInference, OHLCVBar } from './types';
+import type {
+  ConvictionTier,
+  ConvictionTierSummary,
+  MultiHorizonMoEInference,
+  OHLCVBar,
+} from './types';
 
 interface SavedHorizonBundle extends MoEMetaBundle {
   gbdtTemp?: number;
@@ -18,30 +31,79 @@ interface SavedHorizonBundle extends MoEMetaBundle {
   slMult?: number;
 }
 
+interface SavedMultiHorizonMeta {
+  horizonWeights: {
+    w1d: number;
+    w60m: number;
+    w30m: number;
+    w15m: number;
+    w5m: number;
+    w2m: number;
+    carverFdm: number;
+  };
+  metaScaler: StandardScaler;
+  metaLinear: LinearHeadModel;
+  metaGbdt: HistogramGBDT;
+  metaOblivious?: ObliviousGBDT;
+  tiers: {
+    buySell: { pThr: number; mThr: number; minAgree: number };
+    strongBuySell: { pThr: number; mThr: number; minAgree: number };
+    sniperAPlus: { pThr: number; mThr: number; minAgree: number };
+  };
+  tpMult: number;
+  slMult: number;
+}
+
+interface SavedSingleHorizonStats {
+  auc: number;
+  hcAcc: number;
+  sniperAcc?: number;
+  hcCount?: number;
+  sniperCount?: number;
+}
+
 interface SavedMoEArtifact {
   version: string;
   totalHistoricalBars: number;
   universeSize: number;
+  multiHorizonMeta?: SavedMultiHorizonMeta;
   fusionWeights?: {
     w60m: number;
     w1d: number;
+    w30m?: number;
     w15m?: number;
     w5m: number;
+    w2m?: number;
     carverFdm: number;
     decisionThreshold: number;
+    strongThreshold?: number;
+    sniperThreshold?: number;
     metaThreshold?: number;
+    strongMetaThreshold?: number;
     requireConfluence?: boolean;
     tpMult: number;
     slMult: number;
     championLabel?: string;
   };
   summary: {
-    daily10yHeldOut: { hcAcc: number; profitFactor: number; sharpe: number };
-    hourly2yHeldOut: { profitFactor: number; sharpe: number; winRate: number };
-    swing15mHeldOut?: { auc: number; hcAcc: number; profitFactor: number; sharpe: number };
+    daily10yHeldOut: { hcAcc: number; profitFactor: number; sharpe: number; auc?: number };
+    hourly2yHeldOut: { profitFactor: number; sharpe: number; winRate: number; auc?: number };
+    swing15mHeldOut?: {
+      auc: number;
+      hcAcc: number;
+      sniperAcc?: number;
+      profitFactor: number;
+      sharpe: number;
+    };
+    micro2mHeldOut?: SavedSingleHorizonStats;
+    intraday5mHeldOut?: SavedSingleHorizonStats;
+    session30mHeldOut?: SavedSingleHorizonStats;
+    broad402TiersHeldOut?: ConvictionTierSummary[];
+    liquid120TiersHeldOut?: ConvictionTierSummary[];
     fused4HorizonHeldOut?: {
       profitFactor: number;
       winRate: number;
+      barrierWinRate?: number;
       sharpe: number;
       lsSharpe?: number;
     };
@@ -50,12 +112,20 @@ interface SavedMoEArtifact {
       wr: number;
       sharpe: number;
       lsSharpe?: number;
+      hcAcc?: number;
+      aPlusAcc?: number;
+      aPlusPf?: number;
+      buySellAcc?: number;
+      broadStrongAcc?: number;
+      trades?: number;
     };
     fused3HorizonHeldOut?: { profitFactor: number; winRate: number; sharpe: number };
   };
   models: {
+    m2?: SavedHorizonBundle;
     m5: SavedHorizonBundle;
     m15?: SavedHorizonBundle;
+    m30?: SavedHorizonBundle;
     m60: SavedHorizonBundle;
     d1: SavedHorizonBundle;
   };
@@ -86,6 +156,7 @@ function runSingleHorizonLive(params: {
   intradaySessionBounded: boolean;
   horizonBars: number;
   barrierMult: number;
+  sliceOverride?: number;
 }) {
   const {
     model,
@@ -96,10 +167,11 @@ function runSingleHorizonLive(params: {
     intradaySessionBounded,
     horizonBars,
     barrierMult,
+    sliceOverride,
   } = params;
   if (!model || !bars || bars.length < 70) return null;
 
-  const sliceLen = intradaySessionBounded ? 450 : 240;
+  const sliceLen = sliceOverride ?? (intradaySessionBounded ? 460 : 240);
   const subBars = bars.slice(-sliceLen);
   const ds = buildRich30FeatureDataset(
     subBars,
@@ -124,18 +196,102 @@ function runSingleHorizonLive(params: {
 
   return {
     ...out,
+    rawFeat,
+    ctx,
     vixCrushZ: rawFeat[35] ?? 0,
     creditRiskOnZ: rawFeat[36] ?? 0,
     metaThreshold: model.optimalMetaThreshold || 0.5,
   };
 }
 
+function buildLive6HorizonMetaVector(params: {
+  zFused: number;
+  z1d: number;
+  z60: number;
+  z30: number;
+  z15: number;
+  z5: number;
+  z2: number;
+  m1d: number;
+  m60: number;
+  m30: number;
+  m15: number;
+  m5: number;
+  m2: number;
+  ctx: Float32Array | number[];
+  rawAlphaRow: Float32Array | number[];
+  dim: number;
+}): { vec: Float32Array; agreeCount: number } {
+  const {
+    zFused,
+    z1d,
+    z60,
+    z30,
+    z15,
+    z5,
+    z2,
+    m1d,
+    m60,
+    m30,
+    m15,
+    m5,
+    m2,
+    ctx,
+    rawAlphaRow,
+    dim,
+  } = params;
+  const dir = zFused >= 0 ? 1 : -1;
+  const zs = [z1d, z60, z30, z15, z5, z2];
+  let agreeCount = 0;
+  let disp = 0;
+  for (const z of zs) {
+    if (z * dir > 0.002) agreeCount++;
+    disp += Math.abs(z - zFused * 0.35);
+  }
+  const macroBias = 0.5 * z1d + 0.5 * z60;
+  const swingBias = 0.6 * z15 + 0.4 * z30;
+  const microBias = 0.55 * z5 + 0.45 * z2;
+  const macroSwingAlign = Math.tanh(macroBias * swingBias * 14);
+  const swingMicroAlign = Math.tanh(swingBias * microBias * 14);
+  const meanMeta6 = (m1d + m60 + m30 + m15 + m5 + m2) / 6;
+
+  const out = new Float32Array(dim);
+  out[0] = Math.min(2.5, Math.abs(zFused));
+  out[1] = agreeCount / 6;
+  out[2] = macroSwingAlign;
+  out[3] = swingMicroAlign;
+  out[4] = -disp;
+  out[5] = m15;
+  out[6] = m5;
+  out[7] = m60;
+  out[8] = ctx[8] ?? 0;
+  out[9] = ctx[0] ?? 0.4;
+  out[10] = ctx[1] ?? 0;
+  out[11] = ctx[2] ?? 0.3;
+  out[12] = ctx[3] ?? 0;
+  out[13] = ctx[4] ?? 0.3;
+  out[14] = ctx[6] ?? 0;
+  out[15] = ctx[7] ?? 0.5;
+  if (dim >= 20) {
+    out[16] = meanMeta6;
+    out[17] = Math.tanh((rawAlphaRow[51] ?? 0) * dir);
+    out[18] = Math.tanh((rawAlphaRow[39] ?? 0) * dir);
+    out[19] = Math.tanh((rawAlphaRow[34] ?? 0) * dir);
+  }
+  return { vec: out, agreeCount };
+}
+
 /**
- * Evaluates our 3.99M-bar (287-feed, 4-horizon: 5m + 15m + 60m + 1D) 6-Learner MoE + Temporal Trajectory Net
- * + Dual Asymmetric GBDT + Isotonic Calibrated Stack + Stage-2 Meta-Labeler live in real time (~18ms latency!).
+ * Evaluates our Generation-4 9.45M-Bar (407-Feed, 6-Horizon: 2m + 5m + 15m + 30m + 60m 2Y + 1D 25Y,
+ * 52-Feature, 7-Learner CatBoost-Oblivious + MoE + Temporal + Dual Asym + Stage-2 Cross-Fitted Meta-Ensemble)
+ * live in real time (~24ms latency!).
  */
 export function runMultiHorizonMoELive(params: {
   sectorEtf: string;
+  bars2m?: OHLCVBar[];
+  spy2m?: OHLCVBar[];
+  sector2m?: OHLCVBar[];
+  macro2m?: MacroMarketFeeds;
   bars5m?: OHLCVBar[];
   spy5m?: OHLCVBar[];
   sector5m?: OHLCVBar[];
@@ -144,6 +300,10 @@ export function runMultiHorizonMoELive(params: {
   spy15m?: OHLCVBar[];
   sector15m?: OHLCVBar[];
   macro15m?: MacroMarketFeeds;
+  bars30m?: OHLCVBar[];
+  spy30m?: OHLCVBar[];
+  sector30m?: OHLCVBar[];
+  macro30m?: MacroMarketFeeds;
   bars60m?: OHLCVBar[];
   spy60m?: OHLCVBar[];
   sector60m?: OHLCVBar[];
@@ -153,6 +313,18 @@ export function runMultiHorizonMoELive(params: {
   sectorDaily10y?: OHLCVBar[];
   macro1d?: MacroMarketFeeds;
 }): MultiHorizonMoEInference | undefined {
+  const r2 = runSingleHorizonLive({
+    model: ARTIFACT.models.m2,
+    bars: params.bars2m,
+    spyBars: params.spy2m,
+    sectorBars: params.sector2m,
+    macro: params.macro2m ?? params.macro5m,
+    intradaySessionBounded: true,
+    horizonBars: 18,
+    barrierMult: 1.25,
+    sliceOverride: 620,
+  });
+
   const r5 = runSingleHorizonLive({
     model: ARTIFACT.models.m5,
     bars: params.bars5m,
@@ -173,6 +345,17 @@ export function runMultiHorizonMoELive(params: {
     intradaySessionBounded: true,
     horizonBars: 10,
     barrierMult: 1.35,
+  });
+
+  const r30 = runSingleHorizonLive({
+    model: ARTIFACT.models.m30,
+    bars: params.bars30m,
+    spyBars: params.spy30m,
+    sectorBars: params.sector30m,
+    macro: params.macro30m ?? params.macro15m,
+    intradaySessionBounded: false,
+    horizonBars: 8,
+    barrierMult: 1.4,
   });
 
   const r60 = runSingleHorizonLive({
@@ -197,69 +380,192 @@ export function runMultiHorizonMoELive(params: {
     barrierMult: 1.5,
   });
 
-  if (!r5 && !r15 && !r60 && !r1d) return undefined;
+  if (!r2 && !r5 && !r15 && !r30 && !r60 && !r1d) return undefined;
 
+  const mhMeta = ARTIFACT.multiHorizonMeta;
   const fw = ARTIFACT.fusionWeights ?? {
-    w60m: 0.4,
-    w1d: 0.26,
-    w15m: 0.2,
+    w60m: 0.14,
+    w1d: 0.14,
+    w30m: 0.18,
+    w15m: 0.28,
     w5m: 0.14,
-    carverFdm: 2.05,
+    w2m: 0.12,
+    carverFdm: 2.8,
     decisionThreshold: 0.055,
-    metaThreshold: 0.51,
+    metaThreshold: 0.52,
     requireConfluence: false,
-    tpMult: 1.8,
+    tpMult: 1.75,
     slMult: 1.65,
   };
 
-  const w15 = r15 ? (fw.w15m ?? 0) : 0;
-  const w60 = fw.w60m;
-  const w1d = fw.w1d;
-  const w5 = fw.w5m + (!r15 ? (fw.w15m ?? 0) : 0);
+  const baseW = mhMeta?.horizonWeights ?? {
+    w1d: fw.w1d,
+    w60m: fw.w60m,
+    w30m: fw.w30m ?? 0,
+    w15m: fw.w15m ?? 0.2,
+    w5m: fw.w5m,
+    w2m: fw.w2m ?? 0,
+    carverFdm: fw.carverFdm,
+  };
 
-  const p60 = r60?.pUp ?? 0.5;
+  // Renormalize weights cleanly across all currently available live feeds
+  let eff1d = r1d ? baseW.w1d : 0;
+  let eff60 = r60 ? baseW.w60m : 0;
+  let eff30 = r30 ? baseW.w30m : 0;
+  let eff15 = r15 ? baseW.w15m : 0;
+  let eff5 = r5 ? baseW.w5m : 0;
+  let eff2 = r2 ? baseW.w2m : 0;
+  const availSum = eff1d + eff60 + eff30 + eff15 + eff5 + eff2;
+  if (availSum > 1e-6) {
+    eff1d /= availSum;
+    eff60 /= availSum;
+    eff30 /= availSum;
+    eff15 /= availSum;
+    eff5 /= availSum;
+    eff2 /= availSum;
+  }
+
   const p1d = r1d?.pUp ?? 0.5;
+  const p60 = r60?.pUp ?? 0.5;
+  const p30 = r30?.pUp ?? 0.5;
   const p15 = r15?.pUp ?? 0.5;
   const p5 = r5?.pUp ?? 0.5;
+  const p2 = r2?.pUp ?? 0.5;
 
-  const z60 = logit(p60);
   const z1d = logit(p1d);
+  const z60 = logit(p60);
+  const z30 = logit(p30);
   const z15 = logit(p15);
   const z5 = logit(p5);
+  const z2 = logit(p2);
 
-  const zFused = fw.carverFdm * (w60 * z60 + w1d * z1d + w15 * z15 + w5 * z5);
+  const zFused =
+    baseW.carverFdm *
+    (eff1d * z1d + eff60 * z60 + eff30 * z30 + eff15 * z15 + eff5 * z5 + eff2 * z2);
   const fusedProbUp = clamp(sigmoid(zFused), 0.05, 0.95);
 
-  const macroBias = 0.58 * z60 + 0.42 * z1d;
-  const intraBias = 0.58 * z15 + 0.42 * z5;
-  const confluencePass = macroBias * intraBias >= 0;
-  const horizonAgreeBonus = confluencePass ? 0.035 : -0.025;
+  const primary = r15 ?? r5 ?? r30 ?? r60 ?? r2 ?? r1d!;
+  const is6HorizonBundle = Boolean(mhMeta);
 
-  const primary = r60 ?? r15 ?? r5 ?? r1d!;
-  const rawMeta =
-    r60 && r15 && r5
-      ? 0.42 * r60.pMeta + 0.33 * r15.pMeta + 0.25 * r5.pMeta
-      : r60 && r5
-      ? 0.6 * r60.pMeta + 0.4 * r5.pMeta
-      : primary.pMeta;
-  const metaProb = clamp(rawMeta + horizonAgreeBonus, 0.05, 0.95);
-  const reqConf = Boolean(fw.requireConfluence);
-  const metaPass =
-    metaProb >= (fw.metaThreshold ?? 0.51) && (!reqConf || confluencePass);
+  let metaProb = primary.pMeta;
+  let agreeCount = 0;
+  let convictionTier: ConvictionTier = 'NO_EDGE_HOLD';
 
-  const vixBars = params.macro5m?.vixBars ?? params.macro60m?.vixBars ?? params.macro1d?.vixBars;
-  const tnxBars = params.macro5m?.tnxBars ?? params.macro60m?.tnxBars ?? params.macro1d?.tnxBars;
+  if (mhMeta) {
+    const metaDim = mhMeta.metaScaler.means.length;
+    const built = buildLive6HorizonMetaVector({
+      zFused,
+      z1d,
+      z60,
+      z30,
+      z15,
+      z5,
+      z2,
+      m1d: r1d?.pMeta ?? 0.52,
+      m60: r60?.pMeta ?? 0.52,
+      m30: r30?.pMeta ?? 0.52,
+      m15: r15?.pMeta ?? 0.52,
+      m5: r5?.pMeta ?? 0.52,
+      m2: r2?.pMeta ?? 0.52,
+      ctx: r15?.ctx ?? primary.ctx,
+      rawAlphaRow: r15?.rawFeat ?? primary.rawFeat,
+      dim: metaDim,
+    });
+    agreeCount = built.agreeCount;
+    const sVec = scaleRowInto(built.vec, mhMeta.metaScaler);
+    const pLin = predictLinearHead(mhMeta.metaLinear, sVec);
+    const pGb = predictHistogramGBDT(mhMeta.metaGbdt, sVec);
+    metaProb = mhMeta.metaOblivious
+      ? clamp(
+          0.36 * pLin + 0.34 * pGb + 0.3 * predictObliviousGBDT(mhMeta.metaOblivious, sVec),
+          0.05,
+          0.95
+        )
+      : clamp(0.42 * pLin + 0.58 * pGb, 0.05, 0.95);
+
+    const edgeAbs = Math.abs(fusedProbUp - 0.5);
+    const tAPlus = mhMeta.tiers.sniperAPlus;
+    const tStrong = mhMeta.tiers.strongBuySell;
+    const tBuy = mhMeta.tiers.buySell;
+
+    if (edgeAbs >= tAPlus.pThr && metaProb >= tAPlus.mThr && agreeCount >= tAPlus.minAgree) {
+      convictionTier = 'A+_SNIPER';
+    } else if (
+      edgeAbs >= tStrong.pThr &&
+      metaProb >= tStrong.mThr &&
+      agreeCount >= tStrong.minAgree
+    ) {
+      convictionTier = 'STRONG_SIGNAL';
+    } else if (edgeAbs >= tBuy.pThr && metaProb >= tBuy.mThr && agreeCount >= tBuy.minAgree) {
+      convictionTier = 'ACTIVE_SIGNAL';
+    } else {
+      convictionTier = 'NO_EDGE_HOLD';
+    }
+  } else {
+    const dir = zFused >= 0 ? 1 : -1;
+    for (const z of [z1d, z60, z15, z5]) {
+      if (z * dir > 0.002) agreeCount++;
+    }
+    const macroBias = 0.58 * z60 + 0.42 * z1d;
+    const intraBias = 0.58 * z15 + 0.42 * z5;
+    const conf = macroBias * intraBias >= 0;
+    const rawMeta =
+      r60 && r15 && r5
+        ? 0.42 * r60.pMeta + 0.33 * r15.pMeta + 0.25 * r5.pMeta
+        : primary.pMeta;
+    metaProb = clamp(rawMeta + (conf ? 0.035 : -0.025), 0.05, 0.95);
+    const edgeAbs = Math.abs(fusedProbUp - 0.5);
+    if (edgeAbs >= 0.085 && metaProb >= 0.54) convictionTier = 'STRONG_SIGNAL';
+    else if (edgeAbs >= (fw.decisionThreshold ?? 0.055) && metaProb >= (fw.metaThreshold ?? 0.51))
+      convictionTier = 'ACTIVE_SIGNAL';
+  }
+
+  const macroBias = 0.5 * z60 + 0.5 * z1d;
+  const intraBias = 0.45 * z15 + 0.3 * z30 + 0.25 * z5;
+  const confluencePass = agreeCount >= 4 || macroBias * intraBias >= 0;
+  const metaPass = convictionTier !== 'NO_EDGE_HOLD';
+
+  const tierBenchmarks =
+    ARTIFACT.summary.liquid120TiersHeldOut ?? ARTIFACT.summary.broad402TiersHeldOut;
+  const expectedTierAccuracyPct = tierBenchmarks
+    ? convictionTier === 'A+_SNIPER'
+      ? tierBenchmarks[3]?.symDirectionalAccPct
+      : convictionTier === 'STRONG_SIGNAL'
+      ? tierBenchmarks[2]?.symDirectionalAccPct
+      : convictionTier === 'ACTIVE_SIGNAL'
+      ? tierBenchmarks[1]?.symDirectionalAccPct
+      : tierBenchmarks[0]?.symDirectionalAccPct
+    : undefined;
+
+  const vixBars =
+    params.macro5m?.vixBars ??
+    params.macro2m?.vixBars ??
+    params.macro60m?.vixBars ??
+    params.macro1d?.vixBars;
+  const tnxBars =
+    params.macro5m?.tnxBars ??
+    params.macro2m?.tnxBars ??
+    params.macro60m?.tnxBars ??
+    params.macro1d?.tnxBars;
   const latestVix = vixBars && vixBars.length > 0 ? vixBars[vixBars.length - 1].close : undefined;
   const latestTnx = tnxBars && tnxBars.length > 0 ? tnxBars[tnxBars.length - 1].close : undefined;
 
-  const fusionFormula =
-    (fw.w15m ?? 0) > 0
-      ? `${Math.round(w60 * 100)}% 60m • ${Math.round(w1d * 100)}% 1D • ${Math.round(
-          (fw.w15m ?? 0) * 100
-        )}% 15m • ${Math.round(fw.w5m * 100)}% 5m`
-      : `${Math.round(w60 * 100)}% 60m • ${Math.round(w1d * 100)}% 1D • ${Math.round(
-          fw.w5m * 100
-        )}% 5m`;
+  const activeParts = [
+    { label: '1D', w: baseW.w1d },
+    { label: '15m', w: baseW.w15m },
+    { label: '30m', w: baseW.w30m },
+    { label: '5m', w: baseW.w5m },
+    { label: '2m', w: baseW.w2m },
+    { label: '60m', w: baseW.w60m },
+  ]
+    .filter((x) => Math.round(x.w * 100) >= 1)
+    .map((x) => `${Math.round(x.w * 100)}% ${x.label}`);
+
+  const fusionFormula = is6HorizonBundle
+    ? `${activeParts.join(' • ')} + 6H Meta`
+    : `${Math.round(eff60 * 100)}% 60m • ${Math.round(eff1d * 100)}% 1D • ${Math.round(
+        eff15 * 100
+      )}% 15m • ${Math.round(eff5 * 100)}% 5m`;
 
   const f4 = ARTIFACT.summary.fused4HorizonHeldOut;
   const s4 = ARTIFACT.summary.sprint4HeldOutChampion;
@@ -275,11 +581,19 @@ export function runMultiHorizonMoELive(params: {
     fusedProbUp: Number((fusedProbUp * 100).toFixed(1)),
     p60mProbUp: Number((p60 * 100).toFixed(1)),
     p1dProbUp: Number((p1d * 100).toFixed(1)),
+    p30mProbUp: r30 ? Number((p30 * 100).toFixed(1)) : undefined,
     p15mProbUp: r15 ? Number((p15 * 100).toFixed(1)) : undefined,
     p5mProbUp: Number((p5 * 100).toFixed(1)),
+    p2mProbUp: r2 ? Number((p2 * 100).toFixed(1)) : undefined,
+    horizonAgreeCount: agreeCount,
+    totalHorizons: is6HorizonBundle ? 6 : 4,
+    convictionTier,
+    expectedTierAccuracyPct,
+    tierBenchmarks,
     subModels: {
       logisticProbUp: Number((primary.pLog * 100).toFixed(1)),
       plattGbdtProbUp: Number((primary.pGbdt * 100).toFixed(1)),
+      catObliviousProbUp: Number(((primary.pObliv ?? primary.pGbdt) * 100).toFixed(1)),
       residualMlpProbUp: Number((primary.pMlp * 100).toFixed(1)),
       moeProbUp: Number((primary.pMoe * 100).toFixed(1)),
       temporalNetProbUp: Number((primary.pTemp * 100).toFixed(1)),
@@ -306,8 +620,15 @@ export function runMultiHorizonMoELive(params: {
       hourlyWinRate: ARTIFACT.summary.hourly2yHeldOut.winRate,
       dailyHcAcc: ARTIFACT.summary.daily10yHeldOut.hcAcc,
       dailyPf: ARTIFACT.summary.daily10yHeldOut.profitFactor,
+      session30mAuc: ARTIFACT.summary.session30mHeldOut?.auc,
+      session30mHcAcc: ARTIFACT.summary.session30mHeldOut?.hcAcc,
       swing15mAuc: sw15?.auc,
       swing15mHcAcc: sw15?.hcAcc,
+      intraday5mHcAcc: ARTIFACT.summary.intraday5mHeldOut?.hcAcc,
+      micro2mSniperAcc: ARTIFACT.summary.micro2mHeldOut?.sniperAcc,
+      sniperAPlusAcc: s4?.aPlusAcc,
+      sniperAPlusPf: s4?.aPlusPf,
+      buySellAcc: s4?.buySellAcc,
       fused5mPf: f4?.profitFactor ?? s4?.pf ?? f3?.profitFactor ?? 1.2,
       fused5mWinRate: f4?.winRate ?? s4?.wr ?? f3?.winRate ?? 58.7,
       fused5mSharpe: f4?.sharpe ?? s4?.sharpe ?? f3?.sharpe ?? 0.69,

@@ -289,6 +289,23 @@ export const SignalHero: React.FC<SignalHeroProps> = ({
                 <RegimeIcon className="w-3 h-3" />
                 {regimeBadge.label}
               </span>
+              {analysis.mlReport?.multiHorizonMoE && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono border bg-cyan-500/10 text-cyan-200 border-cyan-500/30">
+                  {analysis.mlReport.multiHorizonMoE.horizonAgreeCount ?? 0}/
+                  {analysis.mlReport.multiHorizonMoE.totalHorizons ?? 6}H •{' '}
+                  {analysis.mlReport.multiHorizonMoE.convictionTier === 'A+_SNIPER'
+                    ? 'A+ Sniper'
+                    : analysis.mlReport.multiHorizonMoE.convictionTier === 'STRONG_SIGNAL'
+                    ? 'Strong Tier'
+                    : analysis.mlReport.multiHorizonMoE.metaLabelerPass
+                    ? 'Active Tier'
+                    : 'Meta Hold'}
+                  {analysis.mlReport.multiHorizonMoE.expectedTierAccuracyPct != null &&
+                  analysis.mlReport.multiHorizonMoE.metaLabelerPass
+                    ? ` (${analysis.mlReport.multiHorizonMoE.expectedTierAccuracyPct.toFixed(1)}% OOS)`
+                    : ''}
+                </span>
+              )}
             </div>
           </div>
 

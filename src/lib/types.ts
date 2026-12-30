@@ -54,15 +54,28 @@ export interface MarketBundle {
   spy5m60d?: OHLCVBar[]; // Aligned 60-day 5m SPY benchmark
   sectorSymbol?: string; // Exact Sector ETF (Avellaneda-Lee 2010 PDT)
   sector5m60d?: OHLCVBar[]; // Aligned 60-day 5m Sector ETF
+  bars2m60d?: OHLCVBar[]; // 60-day 2m ultra-microstructure dataset (~11,500 bars)
+  spy2m60d?: OHLCVBar[];
+  sector2m60d?: OHLCVBar[];
   bars15m60d?: OHLCVBar[]; // 60-day 15m swing historical dataset (~1,560 bars)
   spy15m60d?: OHLCVBar[];
   sector15m60d?: OHLCVBar[];
+  bars30m60d?: OHLCVBar[]; // 60-day 30m session swing dataset (~780 bars)
+  spy30m60d?: OHLCVBar[];
+  sector30m60d?: OHLCVBar[];
   bars60m2y?: OHLCVBar[]; // 2-year 60m multi-regime bars (~5,000 bars)
   spy60m2y?: OHLCVBar[];
   sector60m2y?: OHLCVBar[];
-  daily10y?: OHLCVBar[]; // 10-year daily structural bars (~2,500 bars)
+  daily10y?: OHLCVBar[]; // 10-to-25-year daily structural bars
   spyDaily10y?: OHLCVBar[];
   sectorDaily10y?: OHLCVBar[];
+  macro2m?: {
+    vixBars?: OHLCVBar[];
+    tnxBars?: OHLCVBar[];
+    hygBars?: OHLCVBar[];
+    tltBars?: OHLCVBar[];
+    uupBars?: OHLCVBar[];
+  };
   macro5m?: {
     vixBars?: OHLCVBar[];
     tnxBars?: OHLCVBar[];
@@ -71,6 +84,13 @@ export interface MarketBundle {
     uupBars?: OHLCVBar[];
   };
   macro15m?: {
+    vixBars?: OHLCVBar[];
+    tnxBars?: OHLCVBar[];
+    hygBars?: OHLCVBar[];
+    tltBars?: OHLCVBar[];
+    uupBars?: OHLCVBar[];
+  };
+  macro30m?: {
     vixBars?: OHLCVBar[];
     tnxBars?: OHLCVBar[];
     hygBars?: OHLCVBar[];
@@ -365,20 +385,46 @@ export interface FeatureImportanceItem {
   absImportancePct: number;
 }
 
+export type ConvictionTier =
+  | 'A+_SNIPER'
+  | 'STRONG_SIGNAL'
+  | 'ACTIVE_SIGNAL'
+  | 'NO_EDGE_HOLD';
+
+export interface ConvictionTierSummary {
+  tier: string;
+  samplesOrSignals: number;
+  symDirectionalAccPct: number;
+  trades: number;
+  barrierWinRatePct: number;
+  profitFactor: number;
+  sharpe: number;
+  avgNetBp: number;
+  rewardToRiskRatio: number;
+}
+
 export interface MultiHorizonMoEInference {
   version: string;
   totalTrainingBars: number;
   universeTickers: number;
   sectorEtf: string;
   fusionFormula?: string;
-  fusedProbUp: number; // 4-Horizon Carver Log-Odds FDM fused probability [0, 100]
+  fusedProbUp: number; // 6-Horizon Carver Log-Odds FDM fused probability [0, 100]
   p60mProbUp: number; // 2-Year 60m MoE probability [0, 100]
-  p1dProbUp: number; // 10-Year 1d MoE probability [0, 100]
+  p1dProbUp: number; // 25-Year 1d MoE probability [0, 100]
+  p30mProbUp?: number; // 60-Day 30m Session Swing MoE probability [0, 100]
   p15mProbUp?: number; // 60-Day 15m Swing MoE probability [0, 100]
   p5mProbUp: number; // 60-Day 5m Microstructure MoE probability [0, 100]
+  p2mProbUp?: number; // 60-Day 2m Ultra-Microstructure MoE probability [0, 100]
+  horizonAgreeCount?: number; // 0..6 horizons agreeing with fused direction
+  totalHorizons?: number; // 6 in Gen-4
+  convictionTier?: ConvictionTier;
+  expectedTierAccuracyPct?: number;
+  tierBenchmarks?: ConvictionTierSummary[];
   subModels: {
     logisticProbUp: number;
     plattGbdtProbUp: number;
+    catObliviousProbUp?: number;
     residualMlpProbUp: number;
     moeProbUp: number;
     temporalNetProbUp?: number;
@@ -396,7 +442,7 @@ export interface MultiHorizonMoEInference {
     meanRevertingPct: number;
     highVolPct: number;
   };
-  metaLabelerProbPct: number; // Stage-2 López de Prado trade quality probability
+  metaLabelerProbPct: number; // Stage-2 López de Prado 20-feature non-linear trade quality probability
   metaLabelerPass: boolean;
   confluencePass?: boolean;
   heldOutBenchmarks: {
@@ -405,8 +451,15 @@ export interface MultiHorizonMoEInference {
     hourlyWinRate: number;
     dailyHcAcc: number;
     dailyPf: number;
+    session30mAuc?: number;
+    session30mHcAcc?: number;
     swing15mAuc?: number;
     swing15mHcAcc?: number;
+    intraday5mHcAcc?: number;
+    micro2mSniperAcc?: number;
+    sniperAPlusAcc?: number;
+    sniperAPlusPf?: number;
+    buySellAcc?: number;
     fused5mPf: number;
     fused5mWinRate: number;
     fused5mSharpe: number;

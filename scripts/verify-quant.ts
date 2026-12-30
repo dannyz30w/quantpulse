@@ -96,8 +96,9 @@ async function runTests() {
       );
       if (res.mlReport.multiHorizonMoE) {
         const mh = res.mlReport.multiHorizonMoE;
-        assert(mh.fusedProbUp >= 5 && mh.fusedProbUp <= 95, `${sym} 3H MoE prob valid`);
+        assert(mh.fusedProbUp >= 5 && mh.fusedProbUp <= 95, `${sym} 6H MoE prob valid`);
         assert(mh.metaLabelerProbPct >= 1 && mh.metaLabelerProbPct <= 99, `${sym} Meta prob valid`);
+        assert(mh.convictionTier != null, `${sym} convictionTier present`);
       }
     }
 
@@ -108,7 +109,7 @@ async function runTests() {
 
     const mh = res.mlReport?.multiHorizonMoE;
     const mlTag = mh
-      ? `4H_MoE=${mh.fusedProbUp}% (60m:${mh.p60mProbUp}% 1d:${mh.p1dProbUp}% 15m:${mh.p15mProbUp ?? 'n/a'}% 5m:${mh.p5mProbUp}%) Meta=${mh.metaLabelerProbPct}% VIX=${mh.macroSnapshot?.vixLevel ?? 'n/a'} ETF=${mh.sectorEtf}`
+      ? `6H_MoE=${mh.fusedProbUp}% (${mh.horizonAgreeCount ?? 0}/${mh.totalHorizons ?? 6}H Tier=${mh.convictionTier ?? 'n/a'} 2m:${mh.p2mProbUp ?? 'n/a'}% 5m:${mh.p5mProbUp}% 15m:${mh.p15mProbUp ?? 'n/a'}% 30m:${mh.p30mProbUp ?? 'n/a'}% 60m:${mh.p60mProbUp}% 1d:${mh.p1dProbUp}%) Meta=${mh.metaLabelerProbPct}%`
       : 'ML=N/A';
 
     console.log(

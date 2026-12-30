@@ -416,28 +416,36 @@ export async function fetchMarketBundle(
 
   const [res1m, res15m, resDaily] = await Promise.all(fetches);
 
-  // Fetch 60d 5m + 60d 15m + 2y 60m + 10y 1d + aligned SPY, Exact Sector ETF & Macro Feeds (cached 5m–15m TTL!)
+  // Fetch 60d 2m + 60d 5m + 60d 15m (-> 30m) + 2y 60m + 10y 1d + aligned SPY, Exact Sector ETF & Macro Feeds (cached 5m–15m TTL!)
   const sectorSymbol = getSectorETF(symbol);
+  let bars2m60d: OHLCVBar[] | undefined;
+  let spy2m60d: OHLCVBar[] | undefined;
+  let sector2m60d: OHLCVBar[] | undefined;
   let bars5m60d: OHLCVBar[] | undefined;
   let spy5m60d: OHLCVBar[] | undefined;
   let sector5m60d: OHLCVBar[] | undefined;
   let bars15m60d: OHLCVBar[] | undefined;
   let spy15m60d: OHLCVBar[] | undefined;
   let sector15m60d: OHLCVBar[] | undefined;
+  let bars30m60d: OHLCVBar[] | undefined;
+  let spy30m60d: OHLCVBar[] | undefined;
+  let sector30m60d: OHLCVBar[] | undefined;
   let bars60m2y: OHLCVBar[] | undefined;
   let spy60m2y: OHLCVBar[] | undefined;
   let sector60m2y: OHLCVBar[] | undefined;
   let daily10y: OHLCVBar[] | undefined;
   let spyDaily10y: OHLCVBar[] | undefined;
   let sectorDaily10y: OHLCVBar[] | undefined;
+  let macro2m: MarketBundle['macro2m'];
   let macro5m: MarketBundle['macro5m'];
   let macro15m: MarketBundle['macro15m'];
+  let macro30m: MarketBundle['macro30m'];
   let macro60m: MarketBundle['macro60m'];
   let macro1d: MarketBundle['macro1d'];
 
   if (includeMLHistory) {
     const needDistinctSector = sectorSymbol !== 'SPY' && sectorSymbol !== symbol;
-    const [settledHist, m5Pack, m15Pack, m60Pack, d1Pack] = await Promise.all([
+    const [settledHist, m2Pack, m5Pack, m15Pack, m60Pack, d1Pack] = await Promise.all([
       Promise.allSettled([
         fetchYahooChart(symbol, '5m', '60d', false, 300_000),
         fetchYahooChart('SPY', '5m', '60d', false, 300_000),
@@ -459,7 +467,13 @@ export async function fetchMarketBundle(
         needDistinctSector
           ? fetchYahooChart(sectorSymbol, '1d', '10y', false, 900_000)
           : Promise.resolve(null),
+        fetchYahooChart(symbol, '2m', '60d', false, 300_000),
+        fetchYahooChart('SPY', '2m', '60d', false, 300_000),
+        needDistinctSector
+          ? fetchYahooChart(sectorSymbol, '2m', '60d', false, 300_000)
+          : Promise.resolve(null),
       ]),
+      fetchMacroPack('2m', '60d', 600_000),
       fetchMacroPack('5m', '60d', 600_000),
       fetchMacroPack('15m', '60d', 600_000),
       fetchMacroPack('60m', '730d', 900_000),
@@ -484,6 +498,10 @@ export async function fetchMarketBundle(
     daily10y = extract(9);
     spyDaily10y = extract(10);
     sectorDaily10y = extract(11) ?? spyDaily10y;
+    bars2m60d = extract(12);
+    spy2m60d = extract(13);
+    sector2m60d = extract(14) ?? spy2m60d;
+    macro2m = m2Pack;
     macro5m = m5Pack;
     macro15m = m15Pack;
     macro60m = m60Pack;
@@ -597,7 +615,17 @@ export async function fetchMarketBundle(
     lastUpdated: Date.now(),
   };
 
-  // Merge latest live 5m & 15m bars into 60-day histories so live inference is up-to-the-second
+  // Merge latest live 2m, 5m & 15m bars into 60-day histories so live inference is up-to-the-second
+  const rth2m = aggregateBars(currentRth, 120);
+  if (bars2m60d && bars2m60d.length > 0 && rth2m.length > 0) {
+    const lastHist2T = bars2m60d[bars2m60d.length - 1].time;
+    const merged2Hist = [...bars2m60d];
+    for (const b of rth2m) {
+      if (b.time > lastHist2T) merged2Hist.push(b);
+      else if (b.time === lastHist2T) merged2Hist[merged2Hist.length - 1] = b;
+    }
+    bars2m60d = merged2Hist;
+  }
   if (bars5m60d && bars5m60d.length > 0 && rth5m.length > 0) {
     const lastHistT = bars5m60d[bars5m60d.length - 1].time;
     const mergedHist = [...bars5m60d];
@@ -617,6 +645,22 @@ export async function fetchMarketBundle(
     bars15m60d = merged15Hist;
   }
 
+  // Derive 30m 60-day history directly from 15m 60-day history in ~0.1ms with zero extra HTTP calls!
+  if (bars15m60d && bars15m60d.length >= 40) {
+    bars30m60d = aggregateBars(bars15m60d, 1800);
+    spy30m60d = spy15m60d ? aggregateBars(spy15m60d, 1800) : undefined;
+    sector30m60d = sector15m60d ? aggregateBars(sector15m60d, 1800) : spy30m60d;
+    macro30m = macro15m
+      ? {
+          vixBars: macro15m.vixBars ? aggregateBars(macro15m.vixBars, 1800) : undefined,
+          tnxBars: macro15m.tnxBars ? aggregateBars(macro15m.tnxBars, 1800) : undefined,
+          hygBars: macro15m.hygBars ? aggregateBars(macro15m.hygBars, 1800) : undefined,
+          tltBars: macro15m.tltBars ? aggregateBars(macro15m.tltBars, 1800) : undefined,
+          uupBars: macro15m.uupBars ? aggregateBars(macro15m.uupBars, 1800) : undefined,
+        }
+      : undefined;
+  }
+
   return {
     meta,
     timeframe,
@@ -628,6 +672,9 @@ export async function fetchMarketBundle(
     bars5m: bars5mAll.slice(-260),
     bars15m: merged15m.slice(-220),
     dailyBars,
+    bars2m60d,
+    spy2m60d,
+    sector2m60d,
     bars5m60d,
     spy5m60d,
     sectorSymbol,
@@ -635,14 +682,19 @@ export async function fetchMarketBundle(
     bars15m60d,
     spy15m60d,
     sector15m60d,
+    bars30m60d,
+    spy30m60d,
+    sector30m60d,
     bars60m2y,
     spy60m2y,
     sector60m2y,
     daily10y,
     spyDaily10y,
     sectorDaily10y,
+    macro2m,
     macro5m,
     macro15m,
+    macro30m,
     macro60m,
     macro1d,
   };
