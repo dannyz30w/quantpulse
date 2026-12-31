@@ -86,14 +86,29 @@ export const ALPHA_FEATURES_40: AlphaFeatureSpec[] = [
   { key: 'vwapHookTurn', label: '±1.5σ VWAP Turn Hook', family: 'FairValue', citation: 'Confirmed Band Inflection' },
   { key: 'gapFillMagnet', label: 'Unfilled Gap Magnet', family: 'Seasonality', citation: 'Opening Gap Reversion' },
   { key: 'sectorLeaderImpulse', label: 'Sector Flow Lead-Lag', family: 'CrossAsset', citation: 'Hou 2007 ETF Basket Lead' },
+  // --- 12 Generation-5 Microstructure Variance-Ratio, Volume-Clock & Cross-Asset Rotation Alphas (#52-#63) ---
+  { key: 'gkEfficiencyFade', label: 'Garman-Klass Churn Fade', family: 'Volatility', citation: 'Garman & Klass 1980' },
+  { key: 'rollSerialBounce', label: 'Roll Bid-Ask Cov. Rev.', family: 'OrderFlow', citation: 'Roll 1984 Spread Model' },
+  { key: 'kyleImpactFade', label: 'Kyle Thin-Book Impact', family: 'OrderFlow', citation: 'Kyle 1985 Lambda' },
+  { key: 'vwapFlowInflect', label: 'VWAP × OFI Accel Hook', family: 'OrderFlow', citation: 'Easley-LdP Absorption' },
+  { key: 'sectorVsSpyRotation', label: 'Sector-vs-SPY Rotation', family: 'CrossAsset', citation: 'Moskowitz-Grinblatt 1999' },
+  { key: 'fracDiffVel', label: 'FracDiff Memory Vel.', family: 'FairValue', citation: 'López de Prado AFML Ch.5' },
+  { key: 'volClockRet', label: 'Volume-Clock Return', family: 'OrderFlow', citation: 'Easley-LdP Volume Time' },
+  { key: 'orbBreakoutRvol', label: 'ORB Breakout × RVOL', family: 'Momentum', citation: 'Zarattini-Barbon-Aziz 2024' },
+  { key: 'macroRiskComposite', label: 'Macro Risk-On PC1', family: 'Macro', citation: 'VIX+HYG/TLT+10Y+USD' },
+  { key: 'sessionExtremeAvwapZ', label: 'Session H/L Mid Fade', family: 'FairValue', citation: 'Intraday Auction Bounds' },
+  { key: 'loMacKinlayRegimeSwitch', label: 'Lo-MacKinlay VR Switch', family: 'Regime', citation: 'Lo & MacKinlay 1988' },
+  { key: 'clvStreakExhaust', label: 'CLV Climax Exhaustion', family: 'MeanRev', citation: 'Multi-Bar Wick Climax' },
 ];
 
 // Keep backward-compatible alias exports so existing callers never break
+export const ALPHA_FEATURES_64 = ALPHA_FEATURES_40;
 export const ALPHA_FEATURES_52 = ALPHA_FEATURES_40;
 export const ALPHA_FEATURES_30 = ALPHA_FEATURES_40;
-export const NUM_ALPHA_52 = ALPHA_FEATURES_40.length;
-export const NUM_ALPHA_40 = NUM_ALPHA_52;
-export const NUM_ALPHA_30 = NUM_ALPHA_52;
+export const NUM_ALPHA_64 = ALPHA_FEATURES_40.length;
+export const NUM_ALPHA_52 = NUM_ALPHA_64;
+export const NUM_ALPHA_40 = NUM_ALPHA_64;
+export const NUM_ALPHA_30 = NUM_ALPHA_64;
 
 export interface MacroMarketFeeds {
   vixBars?: OHLCVBar[];
@@ -445,6 +460,10 @@ export function buildRich30FeatureDataset(
   const hksPeriodicity = new Float32Array(T);
   const pdhSeries = new Float64Array(T);
   const pdlSeries = new Float64Array(T);
+  const sessHighSeries = new Float64Array(T);
+  const sessLowSeries = new Float64Array(T);
+  const orHighSeries = new Float64Array(T);
+  const orLowSeries = new Float64Array(T);
 
   const slotHistory: number[][] = Array.from({ length: 84 }, () => []);
 
@@ -453,6 +472,8 @@ export function buildRich30FeatureDataset(
   let prevSessClose = bars[0]?.open ?? 1;
   let curSessHigh = bars[0]?.high ?? 1;
   let curSessLow = bars[0]?.low ?? 1;
+  let curOrHigh = curSessHigh;
+  let curOrLow = curSessLow;
   let prevDayHigh = curSessHigh;
   let prevDayLow = curSessLow;
   let curGap = 0;
@@ -468,6 +489,8 @@ export function buildRich30FeatureDataset(
       prevDayLow = curSessLow;
       curSessHigh = bars[t].high;
       curSessLow = bars[t].low;
+      curOrHigh = bars[t].high;
+      curOrLow = bars[t].low;
       sessStartIdx = t;
       curGap =
         prevSessClose > 0
@@ -485,6 +508,14 @@ export function buildRich30FeatureDataset(
     sessionGapPct[t] = curGap;
 
     if (intradayBounded) {
+      if (slot <= 3) {
+        if (bars[t].high > curOrHigh) curOrHigh = bars[t].high;
+        if (bars[t].low < curOrLow) curOrLow = bars[t].low;
+      }
+      sessHighSeries[t] = curSessHigh;
+      sessLowSeries[t] = curSessLow;
+      orHighSeries[t] = slot >= 4 ? curOrHigh : 0;
+      orLowSeries[t] = slot >= 4 ? curOrLow : 0;
       pdhSeries[t] = prevDayHigh;
       pdlSeries[t] = prevDayLow;
 
@@ -516,6 +547,18 @@ export function buildRich30FeatureDataset(
       }
       pdhSeries[t] = pH;
       pdlSeries[t] = pL;
+      sessHighSeries[t] = Math.max(pH, bars[t].high);
+      sessLowSeries[t] = Math.min(pL, bars[t].low);
+      if (t >= 8) {
+        let oH = bars[t - 8].high;
+        let oL = bars[t - 8].low;
+        for (let j = t - 8; j < t - 2; j++) {
+          if (bars[j].high > oH) oH = bars[j].high;
+          if (bars[j].low < oL) oL = bars[j].low;
+        }
+        orHighSeries[t] = oH;
+        orLowSeries[t] = oL;
+      }
 
       if (t >= 1) {
         sessionGapPct[t] = clamp(
@@ -552,7 +595,10 @@ export function buildRich30FeatureDataset(
     effSectorBars && effSectorBars.length >= 20
       ? getPrecomputedBenchIndicators(effSectorBars)
       : null;
+  const spyInd =
+    spyBars && spyBars.length >= 20 ? getPrecomputedBenchIndicators(spyBars) : null;
   const secIdxMap = alignBenchmarkIndices(bars, effSectorBars);
+  const spyIdxMap = alignBenchmarkIndices(bars, spyBars);
 
   const spyAligned = alignBenchmarkCloses(bars, spyBars);
   const secAligned = alignBenchmarkCloses(bars, effSectorBars);
@@ -668,7 +714,7 @@ export function buildRich30FeatureDataset(
     adxSigned[t] = clamp((smoothAdx / 40) * diBias, -2.5, 2.5);
   }
 
-  // O(1) Prefix Sums for BVC OFI, VPIN, Chaikin CLV, Range Volatility, Abs Changes & Good/Bad Semivariance!
+  // O(1) Prefix Sums for BVC OFI, VPIN, Chaikin CLV, Range Volatility, Abs Changes, Semivariance, Roll Cov & Lo-MacKinlay VR!
   const prefNetVol = new Float64Array(T + 1);
   const prefAbsNetVol = new Float64Array(T + 1);
   const prefVol = new Float64Array(T + 1);
@@ -677,6 +723,10 @@ export function buildRich30FeatureDataset(
   const prefAbsDiff = new Float64Array(T + 1);
   const prefUpVar = new Float64Array(T + 1);
   const prefDnVar = new Float64Array(T + 1);
+  const prefRetProd = new Float64Array(T + 1);
+  const prefVar1 = new Float64Array(T + 1);
+  const prefVar4 = new Float64Array(T + 1);
+  let prevNormR1 = 0;
 
   for (let t = 0; t < T; t++) {
     const b = bars[t];
@@ -684,7 +734,14 @@ export function buildRich30FeatureDataset(
     const signed = v * (2 * (bvcBuyRatios[t] ?? 0.5) - 1);
     const hl = Math.max(b.high - b.low, 1e-8);
     const clv = (b.close - b.low - (b.high - b.close)) / hl;
-    const lr = t > 0 ? logCloses[t] - logCloses[t - 1] : 0;
+    const samePrev1 = t > 0 && (!intradayBounded || sessionId[t] === sessionId[t - 1]);
+    const samePrev4 = t >= 4 && (!intradayBounded || sessionId[t] === sessionId[t - 4]);
+    const lr = samePrev1 ? logCloses[t] - logCloses[t - 1] : 0;
+    const lr4 = samePrev4 ? logCloses[t] - logCloses[t - 4] : 0;
+    const curAtrB = Math.max(atr[t] || b.close * 0.002, b.close * 0.0005);
+    const normR1 = samePrev1 ? clamp((closes[t] - closes[t - 1]) / curAtrB, -4, 4) : 0;
+    const serialProd = samePrev1 ? normR1 * prevNormR1 : 0;
+    prevNormR1 = normR1;
 
     prefNetVol[t + 1] = prefNetVol[t] + signed;
     prefAbsNetVol[t + 1] = prefAbsNetVol[t] + Math.abs(signed);
@@ -695,6 +752,9 @@ export function buildRich30FeatureDataset(
       prefAbsDiff[t] + (t > 0 ? Math.abs(closes[t] - closes[t - 1]) : 0);
     prefUpVar[t + 1] = prefUpVar[t] + (lr > 0 ? lr * lr : 0);
     prefDnVar[t + 1] = prefDnVar[t] + (lr < 0 ? lr * lr : 0);
+    prefRetProd[t + 1] = prefRetProd[t] + serialProd;
+    prefVar1[t + 1] = prefVar1[t] + lr * lr;
+    prefVar4[t + 1] = prefVar4[t] + lr4 * lr4;
   }
 
   const features: Float32Array[] = new Array(T);
@@ -883,7 +943,123 @@ export function buildRich30FeatureDataset(
       3
     );
 
-    const fVec = new Float32Array(NUM_ALPHA_52);
+    // --- 12 Generation-5 Microstructure Variance-Ratio, Volume-Clock & Cross-Asset Rotation Alphas (#52-#63) ---
+    // #52 Garman-Klass Intrabar Churn vs Body Efficiency Fade
+    const lnHL = bNow.low > 0 ? Math.log(Math.max(bNow.high / bNow.low, 1.0)) : 0;
+    const lnCO = bNow.open > 0 ? Math.log(Math.max(c, 1e-6) / bNow.open) : 0;
+    const gkVar = Math.max(0, 0.5 * lnHL * lnHL - 0.386294 * lnCO * lnCO);
+    const bodyFloor = Math.max(Math.abs(lnCO), (curAtr / Math.max(c, 1e-6)) * 0.25);
+    const churnRatio = Math.sqrt(gkVar) / Math.max(bodyFloor, 1e-6);
+    const gkEfficiencyFade = clamp(
+      -Math.tanh(ret3) * Math.tanh(Math.max(0, churnRatio - 1.15) * 0.65),
+      -3,
+      3
+    );
+
+    // #53 Roll (1984) Serial Return Covariance Bounce / Order-Splitting Continuation
+    const covSpan = Math.min(16, t);
+    const cov1 =
+      covSpan >= 4
+        ? (prefRetProd[t + 1] - prefRetProd[t + 1 - covSpan]) / covSpan
+        : 0;
+    const rollSerialBounce = clamp(ret1 * clamp(cov1 * 1.4, -1.5, 1.5), -3, 3);
+
+    // #54 Kyle (1985) Thin-Book Price-Impact Spike Reversal
+    const kyleImpactFade = clamp(
+      -ret1 * Math.exp(-0.75 * rvolRatio) * Math.min(2.5, Math.abs(ret1)),
+      -3,
+      3
+    );
+
+    // #55 VWAP Band Stretch × Fast Order-Flow Acceleration Hook
+    const ofiAccel = ofiFast - ofiMed;
+    const vwapUnderAbsorb =
+      vwapZ < -0.65 ? (-vwapZ - 0.65) * Math.max(0, ofiAccel + 0.05) : 0;
+    const vwapOverDistrib =
+      vwapZ > 0.65 ? (vwapZ - 0.65) * Math.max(0, -ofiAccel + 0.05) : 0;
+    const vwapFlowInflect = clamp((vwapUnderAbsorb - vwapOverDistrib) * 2.1, -3, 3);
+
+    // #56 Sector-vs-SPY Relative Rotation Lead (Moskowitz-Grinblatt / Hou)
+    const spIdx = spyIdxMap[t];
+    const spyRet3 = spyInd && spIdx >= 0 ? spyInd.ret3[spIdx] : 0;
+    const spyOfiF = spyInd && spIdx >= 0 ? spyInd.ofiFast[spIdx] : 0;
+    const sectorVsSpyRotation = clamp(
+      0.65 * (secRet3 - spyRet3) + 0.75 * (secOfiF - spyOfiF) - 0.25 * (ret3 - secRet3),
+      -3,
+      3
+    );
+
+    // #57 Fractional Differentiation (d=0.40) Memory Velocity
+    const fracDiffVel = clamp(fracDiffZ[t] - fracDiffZ[Math.max(0, t - 4)], -3.5, 3.5);
+
+    // #58 Volume-Clock (Intrinsic Volume-Time) Return over 6 avg-volume buckets
+    const targetVolSpan = 6.0 * Math.max(avgVol30, 1);
+    let vcLo = Math.max(0, t - 42);
+    let vcHi = t;
+    let vcIdx = vcLo;
+    while (vcLo <= vcHi) {
+      const mid = (vcLo + vcHi) >> 1;
+      if (prefVol[t + 1] - prefVol[mid] >= targetVolSpan) {
+        vcIdx = mid;
+        vcLo = mid + 1;
+      } else {
+        vcHi = mid - 1;
+      }
+    }
+    const volClockRet =
+      !intradayBounded || sessionId[t] === sessionId[vcIdx]
+        ? clamp((c - closes[vcIdx]) / (curAtr * 1.8), -4, 4)
+        : 0;
+
+    // #59 Zarattini-Barbon-Aziz (2024) Opening Range Breakout × RVOL Thrust
+    const orH = orHighSeries[t];
+    const orL = orLowSeries[t];
+    const rvolMult = clamp(0.65 + 0.45 * Math.max(0, rvolLog), 0.45, 2.0);
+    let orbBreakoutRvol = 0;
+    if (orH > 0 && orL > 0) {
+      if (c > orH) orbBreakoutRvol = clamp(Math.tanh((c - orH) / curAtr) * rvolMult, -3, 3);
+      else if (c < orL)
+        orbBreakoutRvol = clamp(-Math.tanh((orL - c) / curAtr) * rvolMult, -3, 3);
+    }
+
+    // #60 Unified Cross-Asset Macro Risk-On First Principal Composite
+    const macroRiskComposite = clamp(
+      0.38 * vixCrushImpulse +
+        0.3 * creditRiskOn +
+        0.2 * yieldBetaShock[t] +
+        0.12 * dollarTailwind,
+      -4,
+      4
+    );
+
+    // #61 Session High/Low Auction Midpoint Exhaustion Fade
+    const sHi = sessHighSeries[t];
+    const sLo = sessLowSeries[t];
+    const sSpan = Math.max(sHi - sLo, curAtr * 1.5);
+    const sPos = sHi > 0 ? clamp((c - 0.5 * (sHi + sLo)) / (0.5 * sSpan), -1.5, 1.5) : 0;
+    const sessionExtremeAvwapZ = clamp(
+      -sPos * (1.0 - 0.45 * Math.tanh(Math.max(0, rvolLog))),
+      -2.5,
+      2.5
+    );
+
+    // #62 Closed-Form Lo-MacKinlay (1988) Local Variance-Ratio Regime-Switching Signal
+    const vrWin = Math.min(16, t);
+    const v1Sum = vrWin >= 8 ? prefVar1[t + 1] - prefVar1[t + 1 - vrWin] : 0;
+    const v4Sum = vrWin >= 8 ? prefVar4[t + 1] - prefVar4[t + 1 - vrWin] : 0;
+    const vrLocal = v1Sum > 1e-12 ? v4Sum / (4.0 * v1Sum) : 1.0;
+    const vrTilt = clamp(Math.log(Math.max(vrLocal, 0.3)), -1.2, 1.2);
+    const ret6 = sameS(6) ? clamp((c - closes[t - 6]) / (curAtr * 1.7), -4, 4) : ret3;
+    const loMacKinlayRegimeSwitch = clamp(vrTilt * ret6, -3.5, 3.5);
+
+    // #63 Multi-Bar Close-Location-Value (CLV) Climax Exhaustion
+    const clvStreakExhaust = clamp(
+      -clvAccum * Math.max(0, Math.abs(kalmanZ) - 0.7) * 1.4,
+      -3,
+      3
+    );
+
+    const fVec = new Float32Array(NUM_ALPHA_64);
     fVec[0] = vwapZ;
     fVec[1] = vwapSlope;
     fVec[2] = kalmanZ;
@@ -936,6 +1112,18 @@ export function buildRich30FeatureDataset(
     fVec[49] = vwapHookTurn;
     fVec[50] = gapFillMagnet;
     fVec[51] = sectorLeaderImpulse;
+    fVec[52] = gkEfficiencyFade;
+    fVec[53] = rollSerialBounce;
+    fVec[54] = kyleImpactFade;
+    fVec[55] = vwapFlowInflect;
+    fVec[56] = sectorVsSpyRotation;
+    fVec[57] = fracDiffVel;
+    fVec[58] = volClockRet;
+    fVec[59] = orbBreakoutRvol;
+    fVec[60] = macroRiskComposite;
+    fVec[61] = sessionExtremeAvwapZ;
+    fVec[62] = loMacKinlayRegimeSwitch;
+    fVec[63] = clvStreakExhaust;
     features[t] = fVec;
 
     // 18-dim Causal Multi-Scale Temporal Trajectory Vector (lags 0, 2, 6 across 6 core channels)

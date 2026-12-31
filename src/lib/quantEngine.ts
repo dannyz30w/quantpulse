@@ -1098,8 +1098,9 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
       multiHorizonMoE && multiHorizonMoE.totalTrainingBars >= 3_000_000
         ? `${(multiHorizonMoE.totalTrainingBars / 1_000_000).toFixed(2)}M-bar ${numH}-Horizon`
         : 'Multi-Horizon';
+    const numL = multiHorizonMoE?.totalLearners ?? 9;
     f10Rationale = multiHorizonMoE
-      ? `${barsLabel} 7-Learner Stack (${multiHorizonMoE.fusedProbUp}% UP, ${multiHorizonMoE.horizonAgreeCount ?? 0}/${numH} Horizons Agree: 2m ${multiHorizonMoE.p2mProbUp ?? '—'}% | 5m ${multiHorizonMoE.p5mProbUp}% | 15m ${multiHorizonMoE.p15mProbUp ?? '—'}% | 30m ${multiHorizonMoE.p30mProbUp ?? '—'}% | 60m ${multiHorizonMoE.p60mProbUp}% | 1D ${multiHorizonMoE.p1dProbUp}%, Tier: ${(multiHorizonMoE.convictionTier ?? 'NO_EDGE_HOLD').replace(/_/g, ' ')}, Meta ${multiHorizonMoE.metaLabelerProbPct}%) + Per-Stock Purged OOS (${mlReport.models.ensembleProbUp}% UP, AUC ${mlReport.oosMetrics.rocAuc.toFixed(3)}).`
+      ? `${barsLabel} ${numL}-Learner Stack (${multiHorizonMoE.fusedProbUp}% UP, ${multiHorizonMoE.horizonAgreeCount ?? 0}/${numH} Horizons & ${multiHorizonMoE.primary9AgreeCount ?? 0}/${numL} Learners Agree: 2m ${multiHorizonMoE.p2mProbUp ?? '—'}% | 5m ${multiHorizonMoE.p5mProbUp}% | 15m ${multiHorizonMoE.p15mProbUp ?? '—'}% | 30m ${multiHorizonMoE.p30mProbUp ?? '—'}% | 60m ${multiHorizonMoE.p60mProbUp}% | 1D ${multiHorizonMoE.p1dProbUp}%, Tier: ${(multiHorizonMoE.convictionTier ?? 'NO_EDGE_HOLD').replace(/_/g, ' ')}, Meta ${multiHorizonMoE.metaLabelerProbPct}%) + Per-Stock Purged OOS (${mlReport.models.ensembleProbUp}% UP, AUC ${mlReport.oosMetrics.rocAuc.toFixed(3)}).`
       : `Trained on ${mlReport.trainedBars.toLocaleString()} historical 5m bars (${mlReport.oosTestSamples} purged OOS tests, AUC ${mlReport.oosMetrics.rocAuc.toFixed(3)}, PF ${mlReport.oosMetrics.oosProfitFactor.toFixed(2)}). Stacked P(UP) ${mlReport.models.ensembleProbUp}%, HMM: ${mlReport.hmm.currentState.replace('_', ' ')}.`;
   }
 
@@ -1274,11 +1275,11 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
       id: 'ml_pattern_ensemble',
       name:
         multiHorizonMoE && multiHorizonMoE.totalTrainingBars >= 8_000_000
-          ? '9.45M-Bar 6-Horizon 7-Learner Sniper Stack'
+          ? `9.45M-Bar 6-Horizon ${multiHorizonMoE.totalLearners ?? 9}-Learner Sniper Stack`
           : 'Multi-Horizon MoE & HMM Patterns',
       shortName:
         multiHorizonMoE && (multiHorizonMoE.totalHorizons ?? 4) >= 6
-          ? '6H Sniper + HMM'
+          ? '6H 9L Sniper + HMM'
           : 'MoE + ML + HMM',
       category: 'Microstructure',
       rawValue: multiHorizonMoE
@@ -1291,7 +1292,7 @@ export function runQuantAnalysis(bundle: MarketBundle): QuantAnalysisResult {
       weightedContribution: Number((f10Score * weights.ml_pattern_ensemble * 100).toFixed(2)),
       signal: toSignal(f10Score),
       citation:
-        '9.45M-Bar 6-Horizon 7-Learner (LogReg + HistGBDT + CatBoost-Oblivious + MLP + 3-Regime MoE + Temporal + Asym + Cross-Fitted Meta)',
+        '9.45M-Bar 6-Horizon 64-Feature 9-Learner (LogReg + HistGBDT + CatBoost + ExtraTrees + GatedFM + MLP + MoE + Temporal + Asym)',
       rationale: f10Rationale,
       metrics: multiHorizonMoE
         ? {

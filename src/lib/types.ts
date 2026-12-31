@@ -417,7 +417,9 @@ export interface MultiHorizonMoEInference {
   p5mProbUp: number; // 60-Day 5m Microstructure MoE probability [0, 100]
   p2mProbUp?: number; // 60-Day 2m Ultra-Microstructure MoE probability [0, 100]
   horizonAgreeCount?: number; // 0..6 horizons agreeing with fused direction
-  totalHorizons?: number; // 6 in Gen-4
+  totalHorizons?: number; // 6 in Gen-4/Gen-5
+  primary9AgreeCount?: number; // 0..9 orthogonal learners agreeing on primary horizon
+  totalLearners?: number; // 9 in Gen-5
   convictionTier?: ConvictionTier;
   expectedTierAccuracyPct?: number;
   tierBenchmarks?: ConvictionTierSummary[];
@@ -425,6 +427,8 @@ export interface MultiHorizonMoEInference {
     logisticProbUp: number;
     plattGbdtProbUp: number;
     catObliviousProbUp?: number;
+    extraTreesProbUp?: number;
+    gatedFmProbUp?: number;
     residualMlpProbUp: number;
     moeProbUp: number;
     temporalNetProbUp?: number;

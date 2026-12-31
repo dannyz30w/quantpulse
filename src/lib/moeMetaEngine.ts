@@ -71,6 +71,14 @@ export interface ObliviousGBDT {
   depth: number;
 }
 
+export interface GatedFMModel {
+  dim: number;
+  rank: number;
+  wLin: number[]; // dim
+  uDir: number[]; // rank * dim (directional projection)
+  vMag: number[]; // rank * dim (context magnitude gate on |x|)
+}
+
 export interface EnsembleWeights6 {
   logistic: number;
   gbdt: number;
@@ -79,6 +87,8 @@ export interface EnsembleWeights6 {
   temporal?: number;
   asymGbdt?: number;
   oblivious?: number;
+  extraTrees?: number;
+  gatedFm?: number;
 }
 
 export interface MoEMetaBundle {
@@ -86,15 +96,28 @@ export interface MoEMetaBundle {
   scaler: StandardScaler;
   featureMask: number[]; // 1 = statistically verified feature, 0 = pruned noise
   globalLogistic: LinearHeadModel;
+  logisticTemp?: number;
   globalGbdt: HistogramGBDT;
   gbdtTemp?: number;
   mlp: ResidualMLP;
+  mlpTemp?: number;
   experts: RegimeExpertBundle[]; // [TRENDING, MEAN_REVERTING, HIGH_VOL_STRESS]
+  moeTemp?: number;
   temporalScaler?: StandardScaler;
   temporalNet?: ResidualMLP; // Learner 5: Causal 18-dim Multi-Scale Trajectory Network
+  temporalTemp?: number;
   asymGbdt?: DualAsymmetricGBDT; // Learner 6: Dual Long-Hunter / Short-Hunter GBDT Pair
   obliviousGbdt?: ObliviousGBDT; // Learner 7: CatBoost-Style Symmetric Oblivious Interaction Trees
   obliviousTemp?: number;
+  extraTreesGbdt?: HistogramGBDT; // Learner 8: Extremely Randomized Extra-Trees Boosted Ensemble (Geurts 2006)
+  extraTreesTemp?: number;
+  gatedFm?: GatedFMModel; // Learner 9: Anti-Symmetric Gated Factorization Machine (Rendle 2010)
+  gatedFmTemp?: number;
+  useSatopaaLogPool?: boolean; // Satopää et al. (2014) Bayesian Log-Odds Pooling over Platt-calibrated posteriors
+  convexDiversificationScale?: number; // Gentle 9-learner convex diversification scale (preserves sparse tree shrinkage!)
+  varEqConvexBlend?: number; // Tempered blend [0..1] between variance-equalized log-odds and shrinkage-preserving convex log-odds
+  learnerLogitStds?: EnsembleWeights6; // Per-learner OOF logit RMS
+  ensembleLogitScale?: number;
   isotonic?: IsotonicCalibrator; // PAVA Monotonic Probability Calibrator
   metaScaler: StandardScaler;
   metaFilter: LinearHeadModel; // Stage-2 López de Prado Linear Meta-Labeler
@@ -1080,6 +1103,422 @@ export function predictObliviousGBDT(
 }
 
 // ============================================================================
+// 4C. EXTREMELY RANDOMIZED EXTRA-TREES ENSEMBLE (LEARNER 8 — GEURTS ET AL. 2006)
+// ============================================================================
+
+function buildExtraTreeNode(
+  X: Float32Array[],
+  g: Float64Array,
+  h: Float64Array,
+  subset: number[],
+  dim: number,
+  depth: number,
+  maxDepth: number,
+  regLambda: number,
+  minLeaf: number,
+  activeMask: number[] | undefined,
+  colSubsample: number,
+  nextRand: () => number
+): TreeLeafOrSplit {
+  const nSub = subset.length;
+  let totG = 0;
+  let totH = 0;
+  for (let k = 0; k < nSub; k++) {
+    const i = subset[k];
+    totG += g[i];
+    totH += h[i];
+  }
+  const leafVal = clamp(-totG / (totH + regLambda), -1.1, 1.1);
+  if (depth >= maxDepth || nSub < minLeaf * 2) {
+    return { f: -1, thr: 0, val: Number(leafVal.toFixed(5)), gain: 0 };
+  }
+
+  const parentScore = (totG * totG) / (totH + regLambda);
+  let bestGain = 1e-4;
+  let bestF = -1;
+  let bestThr = 0;
+
+  for (let f = 0; f < dim; f++) {
+    if (activeMask && activeMask[f] === 0) continue;
+    if (nextRand() > colSubsample) continue;
+    // Extra-Trees randomization: draw ONE random cut threshold in [-1.5, +1.5] per candidate feature!
+    const randThr = Number(((nextRand() - 0.5) * 3.0).toFixed(3));
+    let gL = 0;
+    let hL = 0;
+    let cntL = 0;
+    for (let k = 0; k < nSub; k++) {
+      const i = subset[k];
+      if (X[i][f] <= randThr) {
+        gL += g[i];
+        hL += h[i];
+        cntL++;
+      }
+    }
+    const cntR = nSub - cntL;
+    if (cntL < minLeaf || cntR < minLeaf) continue;
+    const gR = totG - gL;
+    const hR = totH - hL;
+    const gain =
+      (gL * gL) / (hL + regLambda) + (gR * gR) / (hR + regLambda) - parentScore;
+    if (gain > bestGain) {
+      bestGain = gain;
+      bestF = f;
+      bestThr = randThr;
+    }
+  }
+
+  if (bestF === -1) {
+    return { f: -1, thr: 0, val: Number(leafVal.toFixed(5)), gain: 0 };
+  }
+
+  const leftIdx: number[] = [];
+  const rightIdx: number[] = [];
+  for (let k = 0; k < nSub; k++) {
+    const i = subset[k];
+    if (X[i][bestF] <= bestThr) leftIdx.push(i);
+    else rightIdx.push(i);
+  }
+  const lNode = buildExtraTreeNode(
+    X,
+    g,
+    h,
+    leftIdx,
+    dim,
+    depth + 1,
+    maxDepth,
+    regLambda,
+    minLeaf,
+    activeMask,
+    colSubsample,
+    nextRand
+  );
+  const rNode = buildExtraTreeNode(
+    X,
+    g,
+    h,
+    rightIdx,
+    dim,
+    depth + 1,
+    maxDepth,
+    regLambda,
+    minLeaf,
+    activeMask,
+    colSubsample,
+    nextRand
+  );
+  return {
+    f: bestF,
+    thr: bestThr,
+    val: Number(leafVal.toFixed(5)),
+    l: lNode,
+    r: rNode,
+    gain: Number((bestGain + lNode.gain + rNode.gain).toFixed(4)),
+  };
+}
+
+export function trainExtraTreesGBDT(params: {
+  scaledX: Float32Array[];
+  y: Uint8Array;
+  weights: Float32Array;
+  dim: number;
+  numTrees?: number;
+  maxDepth?: number;
+  lr?: number;
+  regLambda?: number;
+  colSubsample?: number;
+  rowSubsample?: number;
+  activeMask?: number[];
+  seedOffset?: number;
+}): HistogramGBDT {
+  const {
+    scaledX,
+    y,
+    weights,
+    dim,
+    numTrees = 52,
+    maxDepth = 4,
+    lr = 0.055,
+    regLambda = 135,
+    colSubsample = 0.45,
+    rowSubsample = 0.65,
+    activeMask,
+    seedOffset = 83,
+  } = params;
+
+  const n = scaledX.length;
+  if (n < 80) return { trees: [], lr, numFeatures: dim };
+
+  let posW = 0;
+  let negW = 0;
+  for (let i = 0; i < n; i++) {
+    if (y[i] === 1) posW += weights[i];
+    else negW += weights[i];
+  }
+  const posScale = posW > 1e-6 ? (posW + negW) / (2 * posW) : 1;
+  const negScale = negW > 1e-6 ? (posW + negW) / (2 * negW) : 1;
+  const effW = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    effW[i] = weights[i] * (y[i] === 1 ? posScale : negScale);
+  }
+
+  const F = new Float64Array(n);
+  const g = new Float64Array(n);
+  const h = new Float64Array(n);
+  const trees: TreeLeafOrSplit[] = [];
+  const minLeaf = Math.max(25, Math.floor(n * rowSubsample * 0.015));
+
+  let seed = (9001 + seedOffset * 6997) >>> 0;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  for (let t = 0; t < numTrees; t++) {
+    const subIdx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const p = sigmoid(F[i]);
+      g[i] = (p - y[i]) * effW[i];
+      h[i] = Math.max(p * (1 - p), 0.04) * effW[i];
+      if (nextRand() <= rowSubsample) subIdx.push(i);
+    }
+    if (subIdx.length < minLeaf * 3) continue;
+
+    const tree = buildExtraTreeNode(
+      scaledX,
+      g,
+      h,
+      subIdx,
+      dim,
+      0,
+      maxDepth,
+      regLambda,
+      minLeaf,
+      activeMask,
+      colSubsample,
+      nextRand
+    );
+    if (tree.f === -1) continue;
+    trees.push(tree);
+    for (let i = 0; i < n; i++) {
+      F[i] += lr * evalTree(tree, scaledX[i]);
+    }
+  }
+  return { trees, lr, numFeatures: dim };
+}
+
+// ============================================================================
+// 4D. ANTI-SYMMETRIC GATED FACTORIZATION MACHINE (LEARNER 9 — RENDLE 2010)
+// ============================================================================
+
+export function trainGatedFM(params: {
+  scaledX: Float32Array[];
+  y: Uint8Array;
+  weights: Float32Array;
+  dim: number;
+  rank?: number;
+  epochs?: number;
+  batchSize?: number;
+  lr?: number;
+  weightDecay?: number;
+  activeMask?: number[];
+  seedOffset?: number;
+}): GatedFMModel {
+  const {
+    scaledX,
+    y,
+    weights,
+    dim,
+    rank = 8,
+    epochs = 11,
+    batchSize = 512,
+    lr = 0.008,
+    weightDecay = 0.065,
+    activeMask,
+    seedOffset = 53,
+  } = params;
+
+  const n = scaledX.length;
+  let seed = (7717 + seedOffset * 4099) >>> 0;
+  const randn = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    const u1 = Math.max(1e-6, seed / 4294967296);
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    const u2 = seed / 4294967296;
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  };
+
+  const wLin = new Float64Array(dim);
+  const uDir = new Float64Array(rank * dim);
+  const vMag = new Float64Array(rank * dim);
+  const initS = Math.sqrt(1 / Math.max(1, dim)) * 0.35;
+  for (let i = 0; i < uDir.length; i++) {
+    uDir[i] = randn() * initS;
+    vMag[i] = randn() * initS;
+  }
+
+  if (n < 50) {
+    return {
+      dim,
+      rank,
+      wLin: Array.from(wLin),
+      uDir: Array.from(uDir),
+      vMag: Array.from(vMag),
+    };
+  }
+
+  let posW = 0;
+  let negW = 0;
+  for (let i = 0; i < n; i++) {
+    if (y[i] === 1) posW += weights[i];
+    else negW += weights[i];
+  }
+  const posScale = posW > 1e-6 ? (posW + negW) / (2 * posW) : 1;
+  const negScale = negW > 1e-6 ? (posW + negW) / (2 * negW) : 1;
+  const effW = new Float32Array(n);
+  for (let i = 0; i < n; i++) effW[i] = weights[i] * (y[i] === 1 ? posScale : negScale);
+
+  const mW = new Float64Array(dim);
+  const vW = new Float64Array(dim);
+  const mU = new Float64Array(uDir.length);
+  const vU = new Float64Array(uDir.length);
+  const mV = new Float64Array(vMag.length);
+  const vV = new Float64Array(vMag.length);
+
+  const gW = new Float64Array(dim);
+  const gU = new Float64Array(uDir.length);
+  const gV = new Float64Array(vMag.length);
+  const dirProj = new Float64Array(rank);
+  const gateAct = new Float64Array(rank);
+  const absX = new Float32Array(dim);
+
+  const order = Array.from({ length: n }, (_, i) => i);
+  let step = 0;
+
+  const adam = (
+    P: Float64Array,
+    G: Float64Array,
+    M: Float64Array,
+    V: Float64Array,
+    curLr: number,
+    bc1: number,
+    bc2: number
+  ) => {
+    for (let i = 0; i < P.length; i++) {
+      M[i] = 0.9 * M[i] + 0.1 * G[i];
+      V[i] = 0.999 * V[i] + 0.001 * G[i] * G[i];
+      P[i] -= curLr * (M[i] / bc1 / (Math.sqrt(V[i] / bc2) + 1e-8) + weightDecay * P[i]);
+    }
+  };
+
+  for (let ep = 0; ep < epochs; ep++) {
+    for (let i = n - 1; i > 0; i--) {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      const j = seed % (i + 1);
+      const tmp = order[i];
+      order[i] = order[j];
+      order[j] = tmp;
+    }
+    const curLr = lr * (0.25 + 0.75 * 0.5 * (1 + Math.cos((Math.PI * ep) / epochs)));
+
+    for (let start = 0; start < n; start += batchSize) {
+      const end = Math.min(n, start + batchSize);
+      gW.fill(0);
+      gU.fill(0);
+      gV.fill(0);
+      let wSum = 0;
+
+      for (let bi = start; bi < end; bi++) {
+        const idx = order[bi];
+        const x = scaledX[idx];
+        const sw = effW[idx];
+        wSum += sw;
+
+        let z = 0;
+        for (let f = 0; f < dim; f++) {
+          const xf = x[f];
+          absX[f] = Math.abs(xf);
+          z += wLin[f] * xf;
+        }
+        for (let k = 0; k < rank; k++) {
+          let dp = 0;
+          let mp = 0;
+          const base = k * dim;
+          for (let f = 0; f < dim; f++) {
+            dp += uDir[base + f] * x[f];
+            mp += vMag[base + f] * absX[f];
+          }
+          const gt = Math.tanh(0.5 * mp);
+          dirProj[k] = dp;
+          gateAct[k] = gt;
+          z += dp * gt;
+        }
+
+        const err = (sigmoid(z) - y[idx]) * sw;
+        for (let f = 0; f < dim; f++) {
+          if (!activeMask || activeMask[f] === 1) gW[f] += err * x[f];
+        }
+        for (let k = 0; k < rank; k++) {
+          const base = k * dim;
+          const gt = gateAct[k];
+          const dGate = err * dirProj[k] * 0.5 * (1 - gt * gt);
+          const dDir = err * gt;
+          for (let f = 0; f < dim; f++) {
+            if (!activeMask || activeMask[f] === 1) {
+              gU[base + f] += dDir * x[f];
+              gV[base + f] += dGate * absX[f];
+            }
+          }
+        }
+      }
+
+      const invW = 1 / Math.max(wSum, 1e-6);
+      for (let i = 0; i < dim; i++) gW[i] *= invW;
+      for (let i = 0; i < gU.length; i++) {
+        gU[i] *= invW;
+        gV[i] *= invW;
+      }
+      step++;
+      const bc1 = 1 - Math.pow(0.9, step);
+      const bc2 = 1 - Math.pow(0.999, step);
+      adam(wLin, gW, mW, vW, curLr, bc1, bc2);
+      adam(uDir, gU, mU, vU, curLr, bc1, bc2);
+      adam(vMag, gV, mV, vV, curLr, bc1, bc2);
+    }
+  }
+
+  return {
+    dim,
+    rank,
+    wLin: Array.from(wLin, (v) => Number(v.toFixed(5))),
+    uDir: Array.from(uDir, (v) => Number(v.toFixed(5))),
+    vMag: Array.from(vMag, (v) => Number(v.toFixed(5))),
+  };
+}
+
+export function predictGatedFM(
+  fm: GatedFMModel | undefined,
+  scaledRow: Float32Array | number[]
+): number {
+  if (!fm) return 0.5;
+  const { dim, rank, wLin, uDir, vMag } = fm;
+  const len = Math.min(dim, scaledRow.length);
+  let z = 0;
+  for (let f = 0; f < len; f++) z += wLin[f] * scaledRow[f];
+  for (let k = 0; k < rank; k++) {
+    let dp = 0;
+    let mp = 0;
+    const base = k * dim;
+    for (let f = 0; f < len; f++) {
+      const xf = scaledRow[f];
+      dp += uDir[base + f] * xf;
+      mp += vMag[base + f] * Math.abs(xf);
+    }
+    z += dp * Math.tanh(0.5 * mp);
+  }
+  return sigmoid(z);
+}
+
+// ============================================================================
 // 5. PAVA MONOTONIC ISOTONIC PROBABILITY CALIBRATOR
 // ============================================================================
 
@@ -1260,7 +1699,7 @@ export function predictMoE(
 }
 
 /**
- * Unified 6-Learner Prediction Helper (LogReg + Platt-GBDT + Residual MLP + 3-Regime MoE + Temporal Net + Dual Asym GBDT + Isotonic)
+ * Unified 9-Learner Prediction Helper (LogReg + Platt-HistGBDT + CatBoost-Oblivious + Extra-Trees + Gated-FM + Residual MLP + 3-Regime MoE + Temporal Net + Dual Asym GBDT)
  */
 export function predictFull6LearnerBundle(
   bundle: MoEMetaBundle,
@@ -1269,19 +1708,34 @@ export function predictFull6LearnerBundle(
   ctx: Float32Array | number[]
 ) {
   const x = scaleRowInto(rawFeatures, bundle.scaler, bundle.featureMask);
-  const pLog = predictLinearHead(bundle.globalLogistic, x);
+  const rawLog = predictLinearHead(bundle.globalLogistic, x);
+  const pLog =
+    bundle.logisticTemp != null ? sigmoid(bundle.logisticTemp * logit(rawLog)) : rawLog;
+
   const rawG = predictHistogramGBDT(bundle.globalGbdt, x);
   const pGbdt = sigmoid((bundle.gbdtTemp ?? 1.0) * logit(rawG));
-  const pMlp = predictResidualMLP(bundle.mlp, x);
-  const moeOut = predictMoE(bundle.experts, x, ctx);
 
-  const pTemp =
+  const rawMlp = predictResidualMLP(bundle.mlp, x);
+  const pMlp =
+    bundle.mlpTemp != null ? sigmoid(bundle.mlpTemp * logit(rawMlp)) : rawMlp;
+
+  const moeOut = predictMoE(bundle.experts, x, ctx);
+  const pMoe =
+    bundle.moeTemp != null
+      ? sigmoid(bundle.moeTemp * logit(moeOut.probUp))
+      : moeOut.probUp;
+
+  const rawTemp =
     bundle.temporalNet && bundle.temporalScaler && rawTemporalSeq
       ? predictResidualMLP(
           bundle.temporalNet,
           scaleRowInto(rawTemporalSeq, bundle.temporalScaler)
         )
       : 0.5;
+  const pTemp =
+    bundle.temporalNet && bundle.temporalTemp != null
+      ? sigmoid(bundle.temporalTemp * logit(rawTemp))
+      : rawTemp;
 
   const pAsym = bundle.asymGbdt
     ? predictDualAsymmetricGBDT(bundle.asymGbdt, x)
@@ -1294,33 +1748,106 @@ export function predictFull6LearnerBundle(
     ? sigmoid((bundle.obliviousTemp ?? 1.0) * logit(rawObliv))
     : 0.5;
 
+  const rawExtra = bundle.extraTreesGbdt
+    ? predictHistogramGBDT(bundle.extraTreesGbdt, x)
+    : 0.5;
+  const pExtra = bundle.extraTreesGbdt
+    ? sigmoid((bundle.extraTreesTemp ?? 1.0) * logit(rawExtra))
+    : 0.5;
+
+  const rawFm = bundle.gatedFm ? predictGatedFM(bundle.gatedFm, x) : 0.5;
+  const pFm =
+    bundle.gatedFm && bundle.gatedFmTemp != null
+      ? sigmoid(bundle.gatedFmTemp * logit(rawFm))
+      : rawFm;
+
   const w = bundle.ensembleWeights;
   const wTemp = w.temporal ?? 0;
   const wAsym = w.asymGbdt ?? 0;
   const wObliv = w.oblivious ?? 0;
+  const wExtra = w.extraTrees ?? 0;
+  const wFm = w.gatedFm ?? 0;
 
-  // Bounded probability combination prevents high-variance neural logits from drowning out calibrated MoE & trees!
-  const pPreIso = clamp(
-    w.logistic * pLog +
-      w.gbdt * pGbdt +
-      w.mlp * pMlp +
-      w.moe * moeOut.probUp +
-      wTemp * pTemp +
-      wAsym * pAsym +
-      wObliv * pObliv,
-    0.05,
-    0.95
-  );
+  let pPreIso: number;
+  if (bundle.useSatopaaLogPool) {
+    // Satopää et al. (2014) Bayesian Log-Odds Pooling over Platt Log-Loss-Calibrated Posteriors:
+    // Preserves sparse tree Bayesian shrinkage while compounding multi-learner consensus spikes!
+    const zPool =
+      w.logistic * logit(pLog) +
+      w.gbdt * logit(pGbdt) +
+      w.mlp * logit(pMlp) +
+      w.moe * logit(pMoe) +
+      wTemp * logit(pTemp) +
+      wAsym * logit(pAsym) +
+      wObliv * logit(pObliv) +
+      wExtra * logit(pExtra) +
+      wFm * logit(pFm);
+    pPreIso = clamp(sigmoid((bundle.ensembleLogitScale ?? 1.65) * zPool), 0.05, 0.95);
+  } else if (bundle.learnerLogitStds) {
+    const s = bundle.learnerLogitStds;
+    const normZ = (p: number, sd: number | undefined) =>
+      clamp(logit(p) / Math.max(sd ?? 0.15, 0.035), -3.5, 3.5);
+    const zComb =
+      w.logistic * normZ(pLog, s.logistic) +
+      w.gbdt * normZ(pGbdt, s.gbdt) +
+      w.mlp * normZ(pMlp, s.mlp) +
+      w.moe * normZ(pMoe, s.moe) +
+      wTemp * normZ(pTemp, s.temporal) +
+      wAsym * normZ(pAsym, s.asymGbdt) +
+      wObliv * normZ(pObliv, s.oblivious) +
+      wExtra * normZ(pExtra, s.extraTrees) +
+      wFm * normZ(pFm, s.gatedFm);
+    const zVarEq = (bundle.ensembleLogitScale ?? 0.24) * zComb;
+    if (bundle.varEqConvexBlend != null && bundle.varEqConvexBlend < 0.999) {
+      const pConv = clamp(
+        w.logistic * pLog +
+          w.gbdt * pGbdt +
+          w.mlp * pMlp +
+          w.moe * pMoe +
+          wTemp * pTemp +
+          wAsym * pAsym +
+          wObliv * pObliv +
+          wExtra * pExtra +
+          wFm * pFm,
+        0.05,
+        0.95
+      );
+      const b = bundle.varEqConvexBlend;
+      pPreIso = clamp(sigmoid(b * zVarEq + (1 - b) * (2.0 * logit(pConv))), 0.05, 0.95);
+    } else {
+      pPreIso = clamp(sigmoid(zVarEq), 0.05, 0.95);
+    }
+  } else {
+    const pConv = clamp(
+      w.logistic * pLog +
+        w.gbdt * pGbdt +
+        w.mlp * pMlp +
+        w.moe * pMoe +
+        wTemp * pTemp +
+        wAsym * pAsym +
+        wObliv * pObliv +
+        wExtra * pExtra +
+        wFm * pFm,
+      0.05,
+      0.95
+    );
+    pPreIso =
+      bundle.convexDiversificationScale != null
+        ? clamp(sigmoid(bundle.convexDiversificationScale * logit(pConv)), 0.05, 0.95)
+        : pConv;
+  }
   const pUp = applyIsotonicCalibrator(pPreIso, bundle.isotonic);
 
   const metaVec = buildMetaFeatureVector({
     pLog,
     pGbdt,
     pMlp,
-    pMoe: moeOut.probUp,
+    pMoe,
     pTemp,
     pAsym,
     pObliv,
+    pExtra,
+    pFm,
     pPrimary: pUp,
     ctx,
     rawAlphaRow: rawFeatures,
@@ -1337,10 +1864,12 @@ export function predictFull6LearnerBundle(
     pLog,
     pGbdt,
     pMlp,
-    pMoe: moeOut.probUp,
+    pMoe,
     pTemp,
     pAsym,
     pObliv,
+    pExtra,
+    pFm,
     activeExpert: moeOut.activeExpert,
     gateWeights: moeOut.gateWeights,
     pMeta,
@@ -1359,6 +1888,8 @@ export function buildMetaFeatureVector(params: {
   pTemp?: number;
   pAsym?: number;
   pObliv?: number;
+  pExtra?: number;
+  pFm?: number;
   pPrimary: number;
   ctx: Float32Array | number[];
   rawAlphaRow: Float32Array | number[];
@@ -1372,13 +1903,15 @@ export function buildMetaFeatureVector(params: {
     pTemp = pPrimary,
     pAsym = pPrimary,
     pObliv = pPrimary,
+    pExtra,
+    pFm,
     ctx,
     rawAlphaRow,
   } = params;
   const dir = pPrimary >= 0.5 ? 1 : -1;
   const mag = Math.abs(pPrimary - 0.5) * 2; // [0, 1]
 
-  // Continuous agreement & dispersion across all 7 diverse learners
+  // Continuous agreement & dispersion across all active diverse learners (7 or 9)
   const votes = [
     pLog - 0.5,
     pGbdt - 0.5,
@@ -1388,6 +1921,8 @@ export function buildMetaFeatureVector(params: {
     pAsym - 0.5,
     pObliv - 0.5,
   ];
+  if (pExtra != null) votes.push(pExtra - 0.5);
+  if (pFm != null) votes.push(pFm - 0.5);
   let agreeCount = 0;
   let dispersion = 0;
   for (const v of votes) {

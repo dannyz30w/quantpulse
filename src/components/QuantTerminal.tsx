@@ -1,26 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Activity,
-  BarChart3,
-  Bell,
-  BellOff,
-  BookOpen,
-  Brain,
-  Calculator,
-  FastForward,
-  History,
-  Layers,
-  Pause,
-  Play,
-  Radio,
-  Search,
-  Sparkles,
-  Wifi,
-  WifiOff,
-  X,
-} from 'lucide-react';
+import { Bell, BellOff, Pause, Play, Search, X } from 'lucide-react';
 import { BacktestPanel } from '@/components/BacktestPanel';
 import { FactorMatrix } from '@/components/FactorMatrix';
 import { MethodologyModal } from '@/components/MethodologyModal';
@@ -76,12 +57,12 @@ function playSubtleChime(isBullish: boolean) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(isBullish ? 660 : 420, ctx.currentTime);
+    osc.frequency.setValueAtTime(isBullish ? 640 : 410, ctx.currentTime);
     osc.frequency.exponentialRampToValueAtTime(
-      isBullish ? 880 : 310,
+      isBullish ? 840 : 300,
       ctx.currentTime + 0.14
     );
-    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.setValueAtTime(0.05, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -134,7 +115,6 @@ export const QuantTerminal: React.FC = () => {
   const [replaySpeed, setReplaySpeed] = useState<number>(2);
   const [replayCursor, setReplayCursor] = useState<number>(60);
 
-  // Hydrate persisted watchlist & risk settings once on client
   useEffect(() => {
     try {
       const savedWl = localStorage.getItem('qp_watchlist_v1');
@@ -169,17 +149,22 @@ export const QuantTerminal: React.FC = () => {
     }
   }, []);
 
-  // Keyboard shortcut "/" focuses search bar, Escape closes search/modal
+  // Keyboard shortcuts: "/" focuses search, "1"-"5" switches tabs, Escape closes overlays
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === '/' &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA'
-      ) {
+      const tag = document.activeElement?.tagName;
+      const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (e.key === '/' && !inField) {
         e.preventDefault();
         searchInputRef.current?.focus();
-      } else if (e.key === 'Escape') {
+      } else if (!inField && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === '1') setActiveTab('factors');
+        else if (e.key === '2') setActiveTab('ml');
+        else if (e.key === '3') setActiveTab('regime');
+        else if (e.key === '4') setActiveTab('backtest');
+        else if (e.key === '5') setActiveTab('risk');
+      }
+      if (e.key === 'Escape') {
         setSearchOpen(false);
         setMethodologyOpen(false);
       }
@@ -188,7 +173,6 @@ export const QuantTerminal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Close search dropdown on outside click
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (
@@ -202,7 +186,6 @@ export const QuantTerminal: React.FC = () => {
     return () => document.removeEventListener('mousedown', onClick);
   }, []);
 
-  // Debounced live ticker autocomplete search
   useEffect(() => {
     const q = searchInput.trim();
     if (!q) {
@@ -222,7 +205,6 @@ export const QuantTerminal: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Real-time SSE live stream for active symbol + timeframe
   useEffect(() => {
     setLoading(true);
     setError(null);
@@ -248,7 +230,6 @@ export const QuantTerminal: React.FC = () => {
         setLoading(false);
         setError(null);
 
-        // Detect live verdict transition on the same symbol
         const prev = prevVerdictRef.current;
         if (prev && prev.symbol === next.symbol && prev.verdict !== next.verdict) {
           const toast: SignalToast = {
@@ -277,7 +258,7 @@ export const QuantTerminal: React.FC = () => {
     const onStreamError = (evt: MessageEvent) => {
       try {
         const payload = JSON.parse(evt.data) as { message?: string };
-        setError(payload.message || `Unable to load data for ${symbol}`);
+        setError(payload.message || `Unable to load market feed for ${symbol}`);
         setLoading(false);
         setStreamStatus('error');
       } catch {
@@ -299,7 +280,6 @@ export const QuantTerminal: React.FC = () => {
     };
   }, [symbol, timeframe, soundEnabled]);
 
-  // Watchlist Quant Scanner fetch + periodic 30s live refresh
   const fetchScanner = useCallback(async (symbolsToScan: string[]) => {
     if (symbolsToScan.length === 0) return;
     setScannerLoading(true);
@@ -325,7 +305,6 @@ export const QuantTerminal: React.FC = () => {
     return () => clearInterval(interval);
   }, [watchlist, fetchScanner]);
 
-  // Replay timer loop
   useEffect(() => {
     if (!replayMode || !replayPlaying || !liveAnalysis) return;
     const maxLen = liveAnalysis.bars.length;
@@ -344,7 +323,6 @@ export const QuantTerminal: React.FC = () => {
     return () => clearInterval(timer);
   }, [replayMode, replayPlaying, replaySpeed, liveAnalysis]);
 
-  // Active displayed analysis (either Live SSE or Causal Replay step!)
   const displayedAnalysis = useMemo<QuantAnalysisResult | null>(() => {
     if (!liveAnalysis) return null;
     if (!replayMode) return liveAnalysis;
@@ -410,29 +388,40 @@ export const QuantTerminal: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#07090E] text-slate-100">
-      {/* Top Institutional Command Header */}
-      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#07090E]/92 backdrop-blur-md">
-        <div className="max-w-[1680px] mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-3">
-          {/* Brand */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-emerald-500 flex items-center justify-center shadow-[0_0_20px_-4px_rgba(6,182,212,0.6)]">
-              <Activity className="w-4.5 h-4.5 text-slate-950 stroke-[2.5]" />
+    <div className="min-h-screen flex flex-col bg-[#0B0C0E] text-[#ECEEF2]">
+      {/* Top Navigation & Command Bar */}
+      <header className="sticky top-0 z-40 h-12 border-b border-[#1E222A] bg-[#0E1013]">
+        <div className="max-w-[1760px] mx-auto px-3 sm:px-5 h-full flex items-center justify-between gap-3">
+          {/* Minimalist Architectural Wordmark + Context Breadcrumb */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+                className="text-[#ECEEF2]"
+              >
+                <rect x="1.5" y="7" width="3" height="7.5" fill="currentColor" />
+                <rect x="6.5" y="3.5" width="3" height="11" fill="currentColor" />
+                <rect x="11.5" y="1.5" width="3" height="13" fill="#22C55E" />
+              </svg>
+              <span className="text-[14px] font-semibold tracking-[-0.02em] text-[#F5F6F8]">
+                QuantPulse
+              </span>
             </div>
-            <div className="leading-tight hidden sm:block">
-              <div className="font-mono text-sm font-extrabold tracking-tight text-white">
-                QUANT<span className="text-cyan-400">PULSE</span>
-              </div>
-              <div className="text-[9px] font-mono uppercase tracking-widest text-slate-500">
-                Intraday Alpha Desk
-              </div>
-            </div>
+
+            <span className="hidden md:inline text-[#2C313C] select-none">/</span>
+            <span className="hidden md:inline font-mono text-[12px] text-[#949BA6]">
+              <strong className="text-[#ECEEF2] font-medium">{symbol}</strong> · {timeframe}
+            </span>
           </div>
 
-          {/* Instant Ticker Search Bar with Autocomplete */}
-          <div ref={searchContainerRef} className="relative flex-1 max-w-md">
+          {/* Command-Style Symbol Search */}
+          <div ref={searchContainerRef} className="relative flex-1 max-w-[400px]">
             <form onSubmit={handleSearchSubmit} className="relative flex items-center">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#5F6672] absolute left-3 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -442,54 +431,51 @@ export const QuantTerminal: React.FC = () => {
                   setSearchInput(e.target.value);
                   setSearchOpen(true);
                 }}
-                placeholder="Search ticker (NVDA, AAPL, TSLA, SPY)..."
-                className="w-full bg-[#0D121C] border border-slate-700/80 focus:border-cyan-400/70 rounded-lg pl-9 pr-14 py-1.5 text-xs sm:text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none transition-colors"
+                placeholder="Jump to ticker or company..."
+                className="w-full h-8 bg-[#14171D] border border-[#232731] focus:border-[#4A5162] rounded-[5px] pl-8 pr-10 text-[12.5px] text-[#ECEEF2] placeholder:text-[#5F6672] focus:outline-none transition-colors"
               />
-              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-slate-800/80 border border-slate-700/60 rounded absolute right-2.5 pointer-events-none">
+              <kbd className="hidden sm:inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-mono text-[#7D8592] bg-[#1B1F27] border border-[#2B303C] rounded-[3px] absolute right-2 pointer-events-none">
                 /
               </kbd>
             </form>
 
-            {searchOpen && (
-              <div className="absolute left-0 right-0 mt-1.5 rounded-xl bg-[#0D121D] border border-slate-700/80 shadow-2xl overflow-hidden z-50">
+            {searchOpen ? (
+              <div className="absolute left-0 right-0 mt-1 rounded-[6px] bg-[#14171D] border border-[#282D38] shadow-[0_16px_36px_rgba(0,0,0,0.65)] overflow-hidden z-50">
                 {searchResults.length > 0 ? (
-                  <div className="divide-y divide-slate-800/70">
+                  <div className="divide-y divide-[#1E222A]">
                     {searchResults.map((res) => (
                       <button
                         key={res.symbol}
                         type="button"
                         onClick={() => handleSelectSymbol(res.symbol)}
-                        className="w-full px-3.5 py-2 flex items-center justify-between hover:bg-slate-800/70 transition-colors text-left cursor-pointer"
+                        className="w-full px-3 py-2 flex items-center justify-between hover:bg-[#1B1F27] transition-colors text-left cursor-pointer"
                       >
-                        <div className="min-w-0 pr-3">
-                          <div className="font-mono text-xs font-bold text-white">
+                        <div className="flex items-baseline gap-2.5 min-w-0 pr-3">
+                          <span className="font-mono text-xs font-semibold text-[#F5F6F8] w-16 shrink-0">
                             {res.symbol}
-                          </div>
-                          <div className="text-[11px] text-slate-400 truncate">
-                            {res.name}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
-                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                            {res.type}
                           </span>
-                          <span className="text-slate-500">{res.exchange}</span>
+                          <span className="text-xs text-[#949BA6] truncate">
+                            {res.name}
+                          </span>
                         </div>
+                        <span className="font-mono text-[10px] text-[#5F6672] shrink-0">
+                          {res.exchange}
+                        </span>
                       </button>
                     ))}
                   </div>
                 ) : (
-                  <div className="p-3">
-                    <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-2">
-                      High-Liquidity Stocks in Play
+                  <div className="p-2.5">
+                    <div className="text-[10px] uppercase tracking-[0.06em] text-[#5F6672] px-1 mb-1.5 font-medium">
+                      Active Instruments
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1">
                       {QUICK_TICKERS.map((tk) => (
                         <button
                           key={tk}
                           type="button"
                           onClick={() => handleSelectSymbol(tk)}
-                          className="px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-cyan-500/20 hover:text-cyan-200 border border-slate-700/60 font-mono text-xs text-slate-200 transition-colors cursor-pointer"
+                          className="px-2 py-1 rounded-[4px] bg-[#1A1E26] hover:bg-[#252A35] border border-[#262B36] font-mono text-[11px] text-[#D7DBE2] transition-colors cursor-pointer"
                         >
                           {tk}
                         </button>
@@ -498,22 +484,22 @@ export const QuantTerminal: React.FC = () => {
                   </div>
                 )}
               </div>
-            )}
+            ) : null}
           </div>
 
-          {/* Right Controls: Timeframe, Replay, Sound, Stream Health, Methodology */}
+          {/* Right Workspace Controls */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Timeframe Switcher */}
-            <div className="flex items-center bg-[#0D121C] border border-slate-800 rounded-lg p-0.5 font-mono text-xs">
+            {/* Bar Interval Segmented Control */}
+            <div className="flex items-center bg-[#14171D] border border-[#222630] rounded-[5px] p-0.5 font-mono text-[11px]">
               {(['1m', '5m', '15m'] as const).map((tf) => (
                 <button
                   key={tf}
                   type="button"
                   onClick={() => setTimeframe(tf)}
-                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-[3px] transition-colors cursor-pointer ${
                     timeframe === tf
-                      ? 'bg-cyan-500/20 text-cyan-200 font-bold'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-[#252A35] text-[#F5F6F8] font-medium'
+                      : 'text-[#7D8592] hover:text-[#D7DBE2]'
                   }`}
                 >
                   {tf}
@@ -521,119 +507,108 @@ export const QuantTerminal: React.FC = () => {
               ))}
             </div>
 
-            {/* Session Replay Toggle */}
+            {/* Session Replay */}
             <button
               type="button"
               onClick={toggleReplayMode}
               disabled={!liveAnalysis}
-              title="Replay the trading session bar-by-bar in accelerated real-time"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-colors cursor-pointer disabled:opacity-40 ${
+              title="Step through historical intraday bars causally"
+              className={`h-7 px-2.5 rounded-[5px] text-[12px] font-medium border transition-colors cursor-pointer disabled:opacity-40 ${
                 replayMode
-                  ? 'bg-violet-500/20 border-violet-400/60 text-violet-200 font-semibold'
-                  : 'bg-[#0D121C] border-slate-800 text-slate-300 hover:border-slate-600'
+                  ? 'bg-[#262115] border-[#665222] text-[#FACC15]'
+                  : 'bg-[#14171D] border-[#222630] text-[#B5BCC7] hover:text-[#F5F6F8] hover:border-[#323846]'
               }`}
             >
-              <History className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">
-                {replayMode ? 'Exit Replay' : 'Session Replay'}
-              </span>
+              {replayMode ? 'Exit Replay' : 'Replay'}
             </button>
 
-            {/* Signal Sound Chime */}
+            {/* Audio Alert Toggle */}
             <button
               type="button"
               onClick={() => setSoundEnabled((v) => !v)}
-              title={soundEnabled ? 'Mute signal transition alerts' : 'Enable audio alert on signal change'}
-              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+              title={soundEnabled ? 'Mute signal alerts' : 'Enable audio chime on signal flip'}
+              className={`h-7 w-7 inline-flex items-center justify-center rounded-[5px] border transition-colors cursor-pointer ${
                 soundEnabled
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'bg-[#0D121C] border-slate-800 text-slate-400 hover:text-slate-200'
+                  ? 'bg-[#17261D] border-[#264C34] text-[#4ADE80]'
+                  : 'bg-[#14171D] border-[#222630] text-[#7D8592] hover:text-[#D7DBE2]'
               }`}
             >
-              {soundEnabled ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
+              {soundEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
             </button>
 
-            {/* Live SSE Status Pill */}
-            <div
-              className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-mono text-[11px] ${
-                replayMode
-                  ? 'bg-violet-500/10 border-violet-500/30 text-violet-300'
-                  : streamStatus === 'live'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                  : streamStatus === 'error'
-                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                  : 'bg-slate-800/60 border-slate-700 text-slate-400'
-              }`}
-            >
-              {replayMode ? (
-                <Radio className="w-3.5 h-3.5" />
-              ) : streamStatus === 'live' ? (
-                <Wifi className="w-3.5 h-3.5" />
-              ) : (
-                <WifiOff className="w-3.5 h-3.5" />
-              )}
+            {/* Quiet Stream Telemetry */}
+            <div className="hidden xl:flex items-center gap-1.5 px-2 font-mono text-[11px] text-[#7D8592]">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  replayMode
+                    ? 'bg-[#EAB308]'
+                    : streamStatus === 'live'
+                    ? 'bg-[#22C55E] animate-live-dot'
+                    : streamStatus === 'error'
+                    ? 'bg-[#EF4444]'
+                    : 'bg-[#5F6672]'
+                }`}
+              />
               <span>
                 {replayMode
-                  ? 'REPLAY'
+                  ? 'Replay'
                   : streamStatus === 'live'
-                  ? `SSE LIVE${latencyMs != null ? ` ${latencyMs}ms` : ''}`
+                  ? `Live${latencyMs != null ? ` · ${latencyMs}ms` : ''}`
                   : streamStatus === 'error'
-                  ? 'FEED ERR'
-                  : 'SYNC...'}
+                  ? 'Disconnected'
+                  : 'Connecting'}
               </span>
             </div>
 
-            {/* Methodology Button */}
+            {/* Methodology Reference */}
             <button
               type="button"
               onClick={() => setMethodologyOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0D121C] border border-slate-800 hover:border-cyan-500/50 text-xs font-mono text-slate-200 transition-colors cursor-pointer"
+              className="h-7 px-2.5 rounded-[5px] bg-[#14171D] border border-[#222630] hover:border-[#343B4A] text-[12px] text-[#B5BCC7] hover:text-[#F5F6F8] transition-colors cursor-pointer hidden sm:inline-flex items-center"
             >
-              <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="hidden lg:inline">Quant Methods</span>
+              Methodology
             </button>
           </div>
         </div>
       </header>
 
-      {/* Interactive Replay Transport Bar (visible when Replay Mode is active) */}
-      {replayMode && liveAnalysis && displayedAnalysis && (
-        <div className="border-b border-violet-500/30 bg-violet-950/30 backdrop-blur-sm">
-          <div className="max-w-[1680px] mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-3 font-mono text-xs">
+      {/* Causal Replay Scrubber Bar */}
+      {replayMode && liveAnalysis && displayedAnalysis ? (
+        <div className="border-b border-[#2A261B] bg-[#14130F]">
+          <div className="max-w-[1760px] mx-auto px-3 sm:px-5 py-1.5 flex flex-wrap items-center justify-between gap-3 font-mono text-xs">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setReplayPlaying((p) => !p)}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-violet-500/25 hover:bg-violet-500/35 border border-violet-400/50 text-violet-100 font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#242015] hover:bg-[#2F2A1B] border border-[#4D4122] text-[#FDE047] font-medium cursor-pointer"
               >
                 {replayPlaying ? (
                   <>
-                    <Pause className="w-3.5 h-3.5" /> Pause
+                    <Pause className="w-3 h-3" /> Pause
                   </>
                 ) : (
                   <>
-                    <Play className="w-3.5 h-3.5" /> Play
+                    <Play className="w-3 h-3" /> Play
                   </>
                 )}
               </button>
 
-              <div className="flex items-center gap-1 bg-[#070A10] border border-slate-800 rounded-md p-0.5">
+              <div className="flex items-center bg-[#0E1013] border border-[#232731] rounded-[4px] p-0.5">
                 {[1, 2, 5, 10].map((spd) => (
                   <button
                     key={spd}
                     type="button"
                     onClick={() => setReplaySpeed(spd)}
-                    className={`px-2 py-0.5 rounded text-[11px] cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-[3px] text-[11px] cursor-pointer ${
                       replaySpeed === spd
-                        ? 'bg-violet-500/30 text-violet-200 font-bold'
-                        : 'text-slate-400 hover:text-slate-200'
+                        ? 'bg-[#262B36] text-[#F5F6F8] font-medium'
+                        : 'text-[#7D8592] hover:text-[#D7DBE2]'
                     }`}
                   >
                     {spd}x
                   </button>
                 ))}
               </div>
-              <FastForward className="w-3.5 h-3.5 text-violet-400 hidden sm:block" />
             </div>
 
             <div className="flex-1 min-w-[200px] flex items-center gap-3">
@@ -643,70 +618,68 @@ export const QuantTerminal: React.FC = () => {
                 max={liveAnalysis.bars.length}
                 value={replayCursor}
                 onChange={(e) => setReplayCursor(Number(e.target.value))}
-                className="w-full accent-violet-400 cursor-pointer"
+                className="w-full accent-[#EAB308] cursor-pointer"
               />
-              <span className="text-violet-200 whitespace-nowrap">
-                Bar {replayCursor}/{liveAnalysis.bars.length} (
+              <span className="text-[#D7DBE2] whitespace-nowrap text-[11px]">
+                Bar {replayCursor} / {liveAnalysis.bars.length} ·{' '}
                 {formatDateTimeET(
                   displayedAnalysis.bars[displayedAnalysis.bars.length - 1].time
                 )}{' '}
-                ET)
+                ET
               </span>
             </div>
           </div>
         </div>
-      )}
+      ) : null}
 
-      {/* Live Signal Transition Toasts */}
-      {toasts.length > 0 && (
+      {/* Signal Transition Notification */}
+      {toasts.length > 0 ? (
         <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs">
           {toasts.map((t) => (
             <div
               key={t.id}
-              className="qp-panel rounded-xl px-3.5 py-2.5 border-cyan-500/40 flex flex-col gap-0.5 font-mono text-xs shadow-2xl"
+              className="bg-[#14171D] border border-[#2C313D] rounded-[6px] px-3.5 py-2.5 flex flex-col gap-1 font-mono text-xs shadow-[0_12px_28px_rgba(0,0,0,0.6)]"
             >
               <div className="flex items-center justify-between gap-3">
-                <span className="font-bold text-white">
-                  {t.symbol} SIGNAL SHIFT
-                </span>
+                <span className="font-semibold text-[#F5F6F8]">{t.symbol} Signal Change</span>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] text-slate-400">{t.time}</span>
+                  <span className="text-[10px] text-[#5F6672]">{t.time}</span>
                   <button
                     type="button"
                     aria-label="Dismiss alert"
                     onClick={() =>
                       setToasts((cur) => cur.filter((item) => item.id !== t.id))
                     }
-                    className="text-slate-500 hover:text-slate-200 cursor-pointer"
+                    className="text-[#5F6672] hover:text-[#ECEEF2] cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
                 </div>
               </div>
-              <div className="text-slate-300">
+              <div className="text-[#949BA6]">
                 {t.from} →{' '}
                 <strong
                   className={
                     t.to.includes('BUY')
-                      ? 'text-emerald-400'
+                      ? 'text-[#22C55E]'
                       : t.to.includes('SELL')
-                      ? 'text-rose-400'
-                      : 'text-amber-300'
+                      ? 'text-[#EF4444]'
+                      : 'text-[#EAB308]'
                   }
                 >
                   {t.to}
                 </strong>{' '}
-                @ {formatPrice(t.price)}
+                at {formatPrice(t.price)}
               </div>
             </div>
           ))}
         </div>
-      )}
+      ) : null}
 
-      {/* Main Workspace Grid */}
-      <main className="flex-1 max-w-[1680px] w-full mx-auto px-3 sm:px-4 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Left Sidebar: Live Multi-Ticker Quant Scanner */}
-        <div className="lg:col-span-3 xl:col-span-2 lg:max-h-[calc(100vh-88px)] lg:sticky lg:top-[72px]">
+      {/* Main Split Workspace */}
+      <main className="flex-1 max-w-[1760px] w-full mx-auto px-3 sm:px-5 py-3.5 flex flex-col lg:flex-row gap-3.5 items-start">
+        {/* Left Watchlist Rail */}
+        <div className="w-full lg:w-[268px] xl:w-[284px] shrink-0 lg:sticky lg:top-[62px] lg:h-[calc(100vh-78px)]">
           <WatchlistScanner
             items={scannerItems}
             activeSymbol={symbol}
@@ -718,15 +691,13 @@ export const QuantTerminal: React.FC = () => {
           />
         </div>
 
-        {/* Right Main Terminal Stage */}
-        <div className="lg:col-span-9 xl:col-span-10 flex flex-col gap-4 min-w-0">
+        {/* Central Research & Execution Stage */}
+        <div className="flex-1 flex flex-col gap-3.5 min-w-0 w-full">
           {error ? (
-            <div className="qp-panel rounded-xl p-8 flex flex-col items-center justify-center text-center gap-3">
-              <div className="text-rose-400 font-mono text-sm font-semibold">
-                {error}
-              </div>
-              <p className="text-xs text-slate-400 max-w-md">
-                Verify the ticker symbol (e.g. NVDA, AAPL, TSLA, SPY, QQQ, BTC-USD) or pick an active liquid stock from the scanner.
+            <div className="qp-surface rounded-[6px] p-8 flex flex-col items-center justify-center text-center gap-3">
+              <div className="text-[#EF4444] font-mono text-sm font-medium">{error}</div>
+              <p className="text-xs text-[#949BA6] max-w-md">
+                Check the ticker symbol (for example NVDA, AAPL, TSLA, SPY, QQQ, or BTC-USD) or choose an instrument from the watchlist.
               </p>
               <div className="flex gap-2 mt-1">
                 {['NVDA', 'AAPL', 'SPY', 'BTC-USD'].map((tk) => (
@@ -734,22 +705,21 @@ export const QuantTerminal: React.FC = () => {
                     key={tk}
                     type="button"
                     onClick={() => handleSelectSymbol(tk)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 font-mono text-xs text-white cursor-pointer"
+                    className="px-3 py-1.5 rounded-[5px] bg-[#1A1E26] hover:bg-[#252A35] border border-[#282D38] font-mono text-xs text-[#ECEEF2] cursor-pointer"
                   >
-                    Load {tk}
+                    {tk}
                   </button>
                 ))}
               </div>
             </div>
           ) : loading && !displayedAnalysis ? (
-            <div className="flex flex-col gap-4">
-              <div className="qp-panel rounded-xl h-44 animate-pulse" />
-              <div className="qp-panel rounded-xl h-[480px] animate-pulse" />
-              <div className="qp-panel rounded-xl h-64 animate-pulse" />
+            <div className="flex flex-col gap-3.5">
+              <div className="qp-surface rounded-[6px] h-48 animate-pulse" />
+              <div className="qp-surface rounded-[6px] h-[480px] animate-pulse" />
+              <div className="qp-surface rounded-[6px] h-72 animate-pulse" />
             </div>
           ) : displayedAnalysis ? (
             <>
-              {/* 1. BUY / SELL Decision Hero */}
               <SignalHero
                 analysis={displayedAnalysis}
                 accountEquity={accountEquity}
@@ -757,68 +727,70 @@ export const QuantTerminal: React.FC = () => {
                 isReplayMode={replayMode}
               />
 
-              {/* 2. Interactive TradingView Lightweight Charts v5 Terminal */}
               <QuantChart
                 analysis={displayedAnalysis}
                 isReplayMode={replayMode}
               />
 
-              {/* 3. Deep Institutional Quant Inspector Deck */}
-              <section className="qp-panel rounded-xl overflow-hidden flex flex-col">
-                {/* Tab Bar */}
-                <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800/80 bg-[#0B0F17] overflow-x-auto">
-                  <div className="flex items-center gap-1 shrink-0">
+              {/* Analytical Research Notebook */}
+              <section className="qp-surface rounded-[6px] overflow-hidden flex flex-col">
+                {/* Editorial Underline Tab Navigation */}
+                <div className="flex items-center justify-between gap-3 px-4 border-b border-[#1E222A] bg-[#0E1013] overflow-x-auto">
+                  <nav className="flex items-center gap-5 shrink-0" aria-label="Research views">
                     {(
                       [
-                        ['factors', `Alpha Factors (${displayedAnalysis.factors.length})`, Layers],
-                        ['ml', 'ML Pattern Lab', Brain],
-                        ['regime', 'Regime & Elite Playbook', Sparkles],
-                        ['backtest', 'Triple-Barrier Backtest', BarChart3],
-                        ['risk', 'Kelly & Risk Sizer', Calculator],
+                        ['factors', `Factor Attribution (${displayedAnalysis.factors.length})`, '1'],
+                        ['ml', 'Multi-Horizon Forecast', '2'],
+                        ['regime', 'Regime & Microstructure', '3'],
+                        ['backtest', 'Walk-Forward Backtest', '4'],
+                        ['risk', 'Position Sizing', '5'],
                       ] as const
-                    ).map(([id, label, Icon]) => {
+                    ).map(([id, label, shortcut]) => {
                       const active = activeTab === id;
                       return (
                         <button
                           key={id}
                           type="button"
                           onClick={() => setActiveTab(id)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono whitespace-nowrap transition-colors cursor-pointer ${
+                          className={`relative py-3 text-[12.5px] font-medium whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 ${
                             active
-                              ? 'bg-cyan-500/15 text-cyan-200 border border-cyan-500/40 font-semibold'
-                              : 'text-slate-400 hover:text-slate-200 border border-transparent hover:bg-slate-800/50'
+                              ? 'text-[#F5F6F8]'
+                              : 'text-[#7D8592] hover:text-[#C8CDD6]'
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5" />
-                          {label}
+                          <span>{label}</span>
+                          <span className="hidden xl:inline font-mono text-[10px] text-[#4E5562]">
+                            {shortcut}
+                          </span>
+                          {active ? (
+                            <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#ECEEF2]" />
+                          ) : null}
                         </button>
                       );
                     })}
-                  </div>
+                  </nav>
 
-                  <div className="text-[11px] font-mono text-slate-500 hidden sm:block">
-                    Updated:{' '}
-                    {new Date(displayedAnalysis.meta.lastUpdated).toLocaleTimeString()}
+                  <div className="text-[11px] font-mono text-[#5F6672] hidden md:block shrink-0">
+                    As of {new Date(displayedAnalysis.meta.lastUpdated).toLocaleTimeString()}
                   </div>
                 </div>
 
-                {/* Active Tab Content */}
-                <div className="p-4">
-                  {activeTab === 'factors' && (
+                <div className="p-4 sm:p-5">
+                  {activeTab === 'factors' ? (
                     <FactorMatrix
                       factors={displayedAnalysis.factors}
                       regime={displayedAnalysis.regime.regime}
                       rawCompositeScore={displayedAnalysis.rawCompositeScore}
                       compositeScore={displayedAnalysis.compositeScore}
                     />
-                  )}
-                  {activeTab === 'ml' && (
+                  ) : null}
+                  {activeTab === 'ml' ? (
                     <MLPatternLab
                       mlReport={displayedAnalysis.mlReport}
                       symbol={displayedAnalysis.symbol}
                     />
-                  )}
-                  {activeTab === 'regime' && (
+                  ) : null}
+                  {activeTab === 'regime' ? (
                     <RegimeLab
                       regime={displayedAnalysis.regime}
                       volumeProfile={displayedAnalysis.volumeProfile}
@@ -828,14 +800,14 @@ export const QuantTerminal: React.FC = () => {
                       avellaneda={displayedAnalysis.avellaneda}
                       elitePatterns={displayedAnalysis.elitePatterns}
                     />
-                  )}
-                  {activeTab === 'backtest' && (
+                  ) : null}
+                  {activeTab === 'backtest' ? (
                     <BacktestPanel
                       backtest={displayedAnalysis.backtest}
                       currency={displayedAnalysis.meta.currency}
                     />
-                  )}
-                  {activeTab === 'risk' && (
+                  ) : null}
+                  {activeTab === 'risk' ? (
                     <RiskCalculator
                       symbol={displayedAnalysis.symbol}
                       currency={displayedAnalysis.meta.currency}
@@ -846,7 +818,7 @@ export const QuantTerminal: React.FC = () => {
                       onChangeEquity={persistEquity}
                       onChangeMaxRiskPct={persistRiskPct}
                     />
-                  )}
+                  ) : null}
                 </div>
               </section>
             </>
@@ -854,15 +826,13 @@ export const QuantTerminal: React.FC = () => {
         </div>
       </main>
 
-      {/* Footer Research Disclaimer */}
-      <footer className="border-t border-slate-800/70 bg-[#06080D] px-4 py-3 mt-4">
-        <div className="max-w-[1680px] mx-auto flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 font-mono">
+      {/* Quiet Workspace Status Footer */}
+      <footer className="border-t border-[#1A1D24] bg-[#0B0C0E] px-5 py-2.5 mt-2">
+        <div className="max-w-[1760px] mx-auto flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5F6672]">
           <span>
-            QUANTPULSE • Real-Time Quantitative Intraday Alpha Engine (Hurst • Kalman • VWAP • ORB+RVOL • BVC/VPIN • Triple-Barrier • Half-Kelly)
+            QuantPulse Desk · Causal multi-horizon forecasting, state-space fair value, order-flow toxicity & risk sizing
           </span>
-          <span>
-            Quantitative research & educational decision-support tool — not financial advice.
-          </span>
+          <span>For quantitative research and educational use only — not investment advice.</span>
         </div>
       </footer>
 

@@ -109,7 +109,7 @@ async function runTests() {
 
     const mh = res.mlReport?.multiHorizonMoE;
     const mlTag = mh
-      ? `6H_MoE=${mh.fusedProbUp}% (${mh.horizonAgreeCount ?? 0}/${mh.totalHorizons ?? 6}H Tier=${mh.convictionTier ?? 'n/a'} 2m:${mh.p2mProbUp ?? 'n/a'}% 5m:${mh.p5mProbUp}% 15m:${mh.p15mProbUp ?? 'n/a'}% 30m:${mh.p30mProbUp ?? 'n/a'}% 60m:${mh.p60mProbUp}% 1d:${mh.p1dProbUp}%) Meta=${mh.metaLabelerProbPct}%`
+      ? `6H_9L=${mh.fusedProbUp}% (${mh.horizonAgreeCount ?? 0}/${mh.totalHorizons ?? 6}H ${mh.primary9AgreeCount ?? 0}/${mh.totalLearners ?? 9}L Tier=${mh.convictionTier ?? 'n/a'} 2m:${mh.p2mProbUp ?? 'n/a'}% 5m:${mh.p5mProbUp}% 15m:${mh.p15mProbUp ?? 'n/a'}% 30m:${mh.p30mProbUp ?? 'n/a'}% 60m:${mh.p60mProbUp}% 1d:${mh.p1dProbUp}%) Meta=${mh.metaLabelerProbPct}%`
       : 'ML=N/A';
 
     console.log(

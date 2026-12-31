@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Calculator, ShieldCheck } from 'lucide-react';
 import { formatPrice } from '@/lib/format';
 import type { RegimeDiagnostics, TradePlan } from '@/lib/types';
 
@@ -34,17 +33,14 @@ export const RiskCalculator: React.FC<RiskCalculatorProps> = ({
   const safeEquity = Math.max(500, accountEquity);
   const safeRiskPct = Math.max(0.1, Math.min(5, maxRiskPct));
 
-  // Method 1: Fixed-Risk ATR Sizing (risk at stop <= maxRiskPct of equity)
   const dollarRiskBudget = safeEquity * (safeRiskPct / 100);
   const sharesFixedRisk =
     tradePlan.stopDistance > 0 ? Math.floor(dollarRiskBudget / tradePlan.stopDistance) : 0;
 
-  // Method 2: Half-Kelly Allocation Cap
   const kellyNotional = safeEquity * (Math.max(tradePlan.halfKellyPct, 2) / 100);
   const sharesHalfKelly =
     tradePlan.entryPrice > 0 ? Math.floor(kellyNotional / tradePlan.entryPrice) : 0;
 
-  // Method 3: Volatility-Targeted Allocation (targetVol / Yang-Zhang vol)
   const volScale = Math.min(
     1.5,
     Math.max(0.15, targetVolPct / Math.max(regime.yangZhangVolAnnual, 8))
@@ -53,7 +49,6 @@ export const RiskCalculator: React.FC<RiskCalculatorProps> = ({
   const sharesVolTarget =
     tradePlan.entryPrice > 0 ? Math.floor(volNotional / tradePlan.entryPrice) : 0;
 
-  // Method 4: Institutional Conservative Intersection (min of all three)
   const sharesConservative = Math.min(sharesFixedRisk, sharesHalfKelly, sharesVolTarget);
 
   const activeShares =
@@ -74,194 +69,197 @@ export const RiskCalculator: React.FC<RiskCalculatorProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      {/* Left: Interactive Parameters */}
-      <div className="lg:col-span-5 qp-panel-subtle rounded-xl p-4 flex flex-col gap-4">
-        <div className="flex items-center gap-2">
-          <Calculator className="w-4 h-4 text-cyan-400" />
-          <h3 className="text-sm font-semibold text-slate-100">
-            Institutional Position Sizer & Risk Budget
+      {/* Left: Risk Budget Inputs */}
+      <div className="lg:col-span-5 border border-[#1E222A] rounded-[5px] bg-[#0D0F12] overflow-hidden flex flex-col">
+        <div className="px-4 py-2.5 border-b border-[#1E222A] bg-[#0E1013]">
+          <h3 className="text-[12.5px] font-medium text-[#ECEEF2]">
+            Portfolio Parameters & Sizing Rule
           </h3>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-mono text-slate-400">Account Equity ($)</span>
+        <div className="p-4 flex flex-col gap-4">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] text-[#7D8592]">Account Equity (USD)</span>
+              <input
+                type="number"
+                min={500}
+                step={1000}
+                value={accountEquity}
+                onChange={(e) => onChangeEquity(Math.max(500, Number(e.target.value) || 0))}
+                className="bg-[#13161C] border border-[#242934] rounded-[4px] px-3 py-1.5 font-mono text-sm text-[#F5F6F8] focus:outline-none focus:border-[#4A5162]"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] text-[#7D8592]">Max Risk per Trade (%)</span>
+              <input
+                type="number"
+                min={0.1}
+                max={5}
+                step={0.25}
+                value={maxRiskPct}
+                onChange={(e) =>
+                  onChangeMaxRiskPct(Math.max(0.1, Math.min(5, Number(e.target.value) || 1)))
+                }
+                className="bg-[#13161C] border border-[#242934] rounded-[4px] px-3 py-1.5 font-mono text-sm text-[#F5F6F8] focus:outline-none focus:border-[#4A5162]"
+              />
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1.5">
+            <div className="flex justify-between text-[11.5px]">
+              <span className="text-[#7D8592]">Target Annualized Volatility</span>
+              <span className="font-mono text-[#ECEEF2] font-medium">{targetVolPct}%</span>
+            </div>
             <input
-              type="number"
-              min={500}
-              step={1000}
-              value={accountEquity}
-              onChange={(e) => onChangeEquity(Math.max(500, Number(e.target.value) || 0))}
-              className="bg-[#070A10] border border-slate-700/80 rounded-lg px-3 py-2 font-mono text-sm text-white focus:outline-none focus:border-cyan-500"
+              type="range"
+              min={6}
+              max={30}
+              step={1}
+              value={targetVolPct}
+              onChange={(e) => setTargetVolPct(Number(e.target.value))}
+              className="w-full accent-[#ECEEF2] cursor-pointer"
             />
+            <div className="flex justify-between text-[10px] font-mono text-[#5F6672]">
+              <span>6% Low</span>
+              <span>15% Standard</span>
+              <span>30% Aggressive</span>
+            </div>
           </label>
 
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-mono text-slate-400">Max Risk / Trade (%)</span>
-            <input
-              type="number"
-              min={0.1}
-              max={5}
-              step={0.25}
-              value={maxRiskPct}
-              onChange={(e) =>
-                onChangeMaxRiskPct(Math.max(0.1, Math.min(5, Number(e.target.value) || 1)))
-              }
-              className="bg-[#070A10] border border-slate-700/80 rounded-lg px-3 py-2 font-mono text-sm text-white focus:outline-none focus:border-cyan-500"
-            />
-          </label>
-        </div>
-
-        <label className="flex flex-col gap-1.5">
-          <div className="flex justify-between text-[11px] font-mono">
-            <span className="text-slate-400">Target Annualized Volatility</span>
-            <span className="text-cyan-300 font-semibold">{targetVolPct}%</span>
-          </div>
-          <input
-            type="range"
-            min={6}
-            max={30}
-            step={1}
-            value={targetVolPct}
-            onChange={(e) => setTargetVolPct(Number(e.target.value))}
-            className="w-full accent-cyan-400 cursor-pointer"
-          />
-          <div className="flex justify-between text-[10px] font-mono text-slate-500">
-            <span>6% Conservative</span>
-            <span>15% Institutional Std</span>
-            <span>30% Aggressive</span>
-          </div>
-        </label>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-mono text-slate-400">Sizing Constraint</span>
-          <div className="grid grid-cols-2 gap-1.5">
-            {(
-              [
-                ['CONSERVATIVE', 'Min Intersection (Rec.)'],
-                ['FIXED_RISK', 'Fixed ATR Risk-R'],
-                ['HALF_KELLY', 'Half-Kelly (0.5 f*)'],
-                ['VOL_TARGET', 'Vol-Target (YZ)'],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setMode(k)}
-                className={`px-2.5 py-2 rounded-lg text-[11px] font-mono text-left border transition-colors cursor-pointer ${
-                  mode === k
-                    ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-200 font-semibold'
-                    : 'bg-[#070A10] border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] text-[#7D8592]">Sizing Constraint</span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  ['CONSERVATIVE', 'Conservative Min (Rec.)'],
+                  ['FIXED_RISK', 'Fixed ATR Risk-R'],
+                  ['HALF_KELLY', 'Half-Kelly (0.5 f*)'],
+                  ['VOL_TARGET', 'Yang-Zhang Vol Target'],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setMode(k)}
+                  className={`px-2.5 py-2 rounded-[4px] text-[11.5px] text-left border transition-colors cursor-pointer ${
+                    mode === k
+                      ? 'bg-[#1D212B] border-[#383F4E] text-[#F5F6F8] font-medium'
+                      : 'bg-[#12151B] border-[#1E222A] text-[#7D8592] hover:text-[#D0D5DD]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Right: Computed Execution Ticket & Kelly Breakdown */}
-      <div className="lg:col-span-7 qp-panel-subtle rounded-xl p-4 flex flex-col justify-between gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <h3 className="text-sm font-semibold text-slate-100">
-              Computed Execution Ticket — {symbol}
-            </h3>
+      {/* Right: Computed Execution Ticket */}
+      <div className="lg:col-span-7 border border-[#1E222A] rounded-[5px] bg-[#0D0F12] overflow-hidden flex flex-col justify-between">
+        <div>
+          <div className="px-4 py-2.5 border-b border-[#1E222A] bg-[#0E1013] flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[12.5px] font-medium text-[#ECEEF2]">
+              Position Sizing Schedule — {symbol}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-[3px] font-mono text-[11px] font-medium ${
+                tradePlan.direction === 'LONG'
+                  ? 'bg-[#13261B] text-[#4ADE80]'
+                  : tradePlan.direction === 'SHORT'
+                  ? 'bg-[#291417] text-[#F87171]'
+                  : 'bg-[#1A1D24] text-[#B5BCC7]'
+              }`}
+            >
+              {tradePlan.direction === 'FLAT'
+                ? 'Flat (Reference Sizing)'
+                : `${tradePlan.direction} Setup`}
+            </span>
           </div>
-          <span
-            className={`px-2.5 py-0.5 rounded font-mono text-xs font-bold ${
-              tradePlan.direction === 'LONG'
-                ? 'bg-emerald-500/15 text-emerald-300'
-                : tradePlan.direction === 'SHORT'
-                ? 'bg-rose-500/15 text-rose-300'
-                : 'bg-amber-500/15 text-amber-300'
-            }`}
-          >
-            {tradePlan.direction === 'FLAT'
-              ? 'FLAT (HYPOTHETICAL TICKET)'
-              : `${tradePlan.direction} SETUP`}
-          </span>
+
+          {/* Flush 4-Cell Ticket Summary */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-y sm:divide-y-0 divide-[#1E222A] border-b border-[#1E222A] font-mono">
+            <div className="p-3.5">
+              <div className="font-sans text-[10.5px] text-[#6D7582]">Quantity</div>
+              <div className="text-[20px] font-semibold text-[#F5F6F8] mt-0.5">
+                {activeShares.toLocaleString()}
+              </div>
+              <div className="text-[10px] text-[#5F6672]">shares / units</div>
+            </div>
+
+            <div className="p-3.5">
+              <div className="font-sans text-[10.5px] text-[#6D7582]">Notional Exposure</div>
+              <div className="text-[20px] font-semibold text-[#F5F6F8] mt-0.5">
+                ${Math.round(notional).toLocaleString()}
+              </div>
+              <div className="text-[10px] text-[#5F6672]">{equityUsedPct.toFixed(1)}% of equity</div>
+            </div>
+
+            <div className="p-3.5">
+              <div className="font-sans text-[10.5px] text-[#6D7582]">Risk at Stop</div>
+              <div className="text-[20px] font-semibold text-[#F87171] mt-0.5">
+                -${Math.round(maxLossDollars).toLocaleString()}
+              </div>
+              <div className="text-[10px] text-[#5F6672]">
+                {((maxLossDollars / safeEquity) * 100).toFixed(2)}% of account
+              </div>
+            </div>
+
+            <div className="p-3.5">
+              <div className="font-sans text-[10.5px] text-[#6D7582]">Target @ 2.5R</div>
+              <div className="text-[20px] font-semibold text-[#4ADE80] mt-0.5">
+                +${Math.round(tp2Profit).toLocaleString()}
+              </div>
+              <div className="text-[10px] text-[#5F6672]">
+                1.5R +${Math.round(tp1Profit)} · 3.5R +${Math.round(tp3Profit)}
+              </div>
+            </div>
+          </div>
+
+          {/* 3-Column Constraint Breakdown */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#1E222A] font-mono text-xs">
+            <div className="p-3.5">
+              <div className="font-sans text-[10.5px] text-[#6D7582]">Shrunk Kelly Fractions</div>
+              <div className="text-[#D0D5DD] mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11.5px]">
+                <span className="whitespace-nowrap">
+                  1K <strong className="text-[#F5F6F8]">{tradePlan.fullKellyPct}%</strong>
+                </span>
+                <span className="whitespace-nowrap">
+                  ½K <strong className="text-[#F5F6F8]">{tradePlan.halfKellyPct}%</strong>
+                </span>
+                <span className="whitespace-nowrap">¼K {tradePlan.quarterKellyPct}%</span>
+              </div>
+              <div className="text-[10.5px] text-[#5F6672] mt-0.5">
+                Cap: {sharesHalfKelly.toLocaleString()} sh
+              </div>
+            </div>
+            <div className="p-3.5">
+              <div className="font-sans text-[10.5px] text-[#6D7582]">Volatility Scale</div>
+              <div className="text-[#D0D5DD] mt-1">
+                <strong className="text-[#F5F6F8]">{volScale.toFixed(2)}x</strong> (YZ{' '}
+                {regime.yangZhangVolAnnual.toFixed(1)}%)
+              </div>
+              <div className="text-[10.5px] text-[#5F6672] mt-0.5">
+                Cap: {sharesVolTarget.toLocaleString()} sh
+              </div>
+            </div>
+            <div className="p-3.5">
+              <div className="font-sans text-[10.5px] text-[#6D7582]">Fixed-R Stop Budget</div>
+              <div className="text-[#D0D5DD] mt-1">
+                <strong className="text-[#F5F6F8]">{sharesFixedRisk.toLocaleString()} sh</strong>
+              </div>
+              <div className="text-[10.5px] text-[#5F6672] mt-0.5">
+                Stop distance {formatPrice(tradePlan.stopDistance, currency)}
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Big Numbers Row */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono">
-          <div className="bg-[#070A10] rounded-lg p-3 border border-slate-800">
-            <div className="text-[10px] uppercase text-slate-500">Order Qty</div>
-            <div className="text-xl font-bold text-white mt-0.5">
-              {activeShares.toLocaleString()}
-            </div>
-            <div className="text-[10px] text-slate-400">shares/units</div>
-          </div>
-
-          <div className="bg-[#070A10] rounded-lg p-3 border border-slate-800">
-            <div className="text-[10px] uppercase text-slate-500">Notional Value</div>
-            <div className="text-xl font-bold text-cyan-300 mt-0.5">
-              ${Math.round(notional).toLocaleString()}
-            </div>
-            <div className="text-[10px] text-slate-400">{equityUsedPct.toFixed(1)}% equity</div>
-          </div>
-
-          <div className="bg-[#070A10] rounded-lg p-3 border border-rose-500/20">
-            <div className="text-[10px] uppercase text-rose-400/80">Max Risk @ Stop</div>
-            <div className="text-xl font-bold text-rose-400 mt-0.5">
-              -${Math.round(maxLossDollars).toLocaleString()}
-            </div>
-            <div className="text-[10px] text-slate-400">
-              {((maxLossDollars / safeEquity) * 100).toFixed(2)}% acct
-            </div>
-          </div>
-
-          <div className="bg-[#070A10] rounded-lg p-3 border border-emerald-500/20">
-            <div className="text-[10px] uppercase text-emerald-400/80">Est. Profit @ TP2</div>
-            <div className="text-xl font-bold text-emerald-400 mt-0.5">
-              +${Math.round(tp2Profit).toLocaleString()}
-            </div>
-            <div className="text-[10px] text-slate-400">
-              TP1 +${Math.round(tp1Profit)} / TP3 +${Math.round(tp3Profit)}
-            </div>
-          </div>
-        </div>
-
-        {/* Comparison Table: Fixed Risk vs Half-Kelly vs Vol Target */}
-        <div className="grid grid-cols-3 gap-2 font-mono text-xs bg-[#070A10] p-3 rounded-lg border border-slate-800/80">
-          <div>
-            <div className="text-[10px] text-slate-500">Kelly Fractions (Shrunk)</div>
-            <div className="text-slate-200 mt-0.5">
-              Full <strong className="text-white">{tradePlan.fullKellyPct}%</strong> • ½K{' '}
-              <strong className="text-cyan-300">{tradePlan.halfKellyPct}%</strong> • ¼K{' '}
-              {tradePlan.quarterKellyPct}%
-            </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">
-              ½-Kelly Shares: {sharesHalfKelly.toLocaleString()}
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] text-slate-500">Vol-Target Scale</div>
-            <div className="text-slate-200 mt-0.5">
-              <strong className="text-white">{volScale.toFixed(2)}x</strong> (YZ Vol{' '}
-              {regime.yangZhangVolAnnual.toFixed(1)}%)
-            </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">
-              Vol-Target Shares: {sharesVolTarget.toLocaleString()}
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] text-slate-500">ATR Risk-R Shares</div>
-            <div className="text-slate-200 mt-0.5">
-              <strong className="text-white">{sharesFixedRisk.toLocaleString()} sh</strong>
-            </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">
-              Stop dist: {formatPrice(tradePlan.stopDistance, currency)}
-            </div>
-          </div>
-        </div>
-
-        {/* Invalidation Rule */}
-        <div className="text-xs text-slate-300 bg-rose-500/5 border border-rose-500/20 rounded-lg px-3 py-2">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-rose-400 font-semibold mr-2">
-            Invalidation Protocol:
+        <div className="px-4 py-2.5 border-t border-[#1E222A] bg-[#0E1013] text-[12px] text-[#B5BCC7]">
+          <span className="font-mono text-[10.5px] uppercase tracking-[0.05em] text-[#F87171] mr-2 font-medium">
+            Invalidation
           </span>
           {tradePlan.invalidationReason}
         </div>

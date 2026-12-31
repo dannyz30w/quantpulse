@@ -1,23 +1,25 @@
 import type { Metadata } from 'next';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
 import './globals.css';
 
-const inter = Inter({
+const plexSans = IBM_Plex_Sans({
   subsets: ['latin'],
-  variable: '--font-inter',
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-plex-sans',
   display: 'swap',
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const plexMono = IBM_Plex_Mono({
   subsets: ['latin'],
-  variable: '--font-jetbrains-mono',
+  weight: ['400', '500', '600'],
+  variable: '--font-plex-mono',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
-  title: 'QuantPulse — Institutional Real-Time Day Trading & Alpha Terminal',
+  title: 'QuantPulse — Intraday Quantitative Research & Execution Desk',
   description:
-    'Real-time quantitative intraday trading terminal powered by Hurst regime detection, Kalman state-space fair value, VWAP Z-Score bands, BVC/VPIN order flow, Opening Range Breakout + RVOL, Triple-Barrier backtesting, and Half-Kelly position sizing.',
+    'Real-time quantitative equity, ETF, and crypto research terminal with multi-horizon walk-forward forecasting, Kalman state-space tracking, VWAP bands, BVC/VPIN order flow, Triple-Barrier backtesting, and Half-Kelly risk sizing.',
 };
 
 export default function RootLayout({
@@ -26,8 +28,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} dark`}>
-      <body className="bg-[#07090E] text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-100">
+    <html lang="en" className={`${plexSans.variable} ${plexMono.variable} dark`}>
+      <body className="bg-[#0B0C0E] text-[#ECEEF2] antialiased selection:bg-[#2A2F3A] selection:text-white">
         {children}
       </body>
     </html>

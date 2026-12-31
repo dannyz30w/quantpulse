@@ -14,7 +14,8 @@
     "research:moe": "npx tsx scripts/research-sprint2.ts",
     "research:fusion": "npx tsx scripts/research-sprint3-fusion.ts",
     "research:gen2": "npx tsx scripts/research-gen2-4m.ts",
-    "research:gen4": "npx tsx scripts/research-gen4-9m.ts"
+    "research:gen4": "npx tsx scripts/research-gen4-9m.ts",
+    "research:gen5": "npx tsx scripts/research-gen5-9m.ts"
   },
   "dependencies": {
     "lightweight-charts": "^5.0.0",
