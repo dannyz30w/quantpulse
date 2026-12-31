@@ -9,6 +9,22 @@ interface BacktestPanelProps {
   currency: string;
 }
 
+function friendlyExitReason(raw: string): string {
+  if (raw.includes('PROFIT') || raw.includes('TP') || raw.includes('UPPER')) {
+    return 'Profit Target';
+  }
+  if (raw.includes('STOP') || raw.includes('SL') || raw.includes('LOWER')) {
+    return 'Stop-Loss';
+  }
+  if (raw.includes('EOD') || raw.includes('SESSION')) {
+    return 'End of Day';
+  }
+  if (raw.includes('TIME') || raw.includes('VERTICAL')) {
+    return 'Time Limit';
+  }
+  return raw.replace(/_/g, ' ');
+}
+
 export const BacktestPanel: React.FC<BacktestPanelProps> = ({ backtest, currency }) => {
   const { pathD, areaD, baselineY, minEq, maxEq } = useMemo(() => {
     const pts = backtest.equityCurve;
@@ -21,7 +37,7 @@ export const BacktestPanel: React.FC<BacktestPanelProps> = ({ backtest, currency
     const range = Math.max(maxV - minV, 0.2);
 
     const w = 640;
-    const h = 140;
+    const h = 150;
     const padY = 12;
 
     const toX = (idx: number) => (idx / (pts.length - 1)) * w;
@@ -36,187 +52,227 @@ export const BacktestPanel: React.FC<BacktestPanelProps> = ({ backtest, currency
   }, [backtest.equityCurve]);
 
   const isPositive = backtest.totalReturnPct >= 0;
+  const sim10kPnl = (backtest.totalReturnPct / 100) * 10000;
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-[14px] font-semibold text-[#F5F6F8] tracking-[-0.01em]">
-          Causal Triple-Barrier Walk-Forward Simulation
-        </h2>
-        <span className="text-[11px] font-mono text-[#7D8592]">
-          +2.0x ATR target · -1.2x ATR stop · 24-bar time stop · 2 bps execution cost
-        </span>
+    <div className="flex flex-col gap-5">
+      {/* Friendly Header */}
+      <div className="qp-subcard p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[16px] font-bold text-[var(--text-primary)] tracking-[-0.01em]">
+            Recent Signal Simulation (No-Lookahead Backtest)
+          </h2>
+          <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
+            Tests every Buy and Sell trigger on this chart bar-by-bar—including trading costs—exiting automatically at the profit target (+2.0x ATR), stop-loss (-1.2x ATR), 24-bar time limit, or market close.
+          </p>
+        </div>
+
+        <div className="px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono text-[12.5px]">
+          <span className="font-sans text-[var(--text-muted)] mr-2">$10k Sim Result:</span>
+          <strong className={isPositive ? 'text-[var(--up-text)]' : 'text-[var(--down-text)]'}>
+            {sim10kPnl >= 0 ? `+$${sim10kPnl.toFixed(0)}` : `-$${Math.abs(sim10kPnl).toFixed(0)}`}
+          </strong>
+        </div>
       </div>
 
-      {/* Flush 6-Cell KPI Ledger */}
-      <div className="border border-[#1E222A] rounded-[5px] bg-[#0D0F12] grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 divide-x divide-y xl:divide-y-0 divide-[#1E222A] font-mono">
-        <div className="p-3.5">
-          <div className="font-sans text-[10.5px] text-[#6D7582]">Window Return</div>
+      {/* 6 Spacious KPI Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 font-mono">
+        <div className="qp-subcard p-4">
+          <div className="font-sans text-[11.5px] font-medium text-[var(--text-muted)]">
+            Total Return
+          </div>
           <div
-            className={`text-[18px] font-semibold mt-0.5 ${
-              isPositive ? 'text-[#4ADE80]' : 'text-[#F87171]'
+            className={`text-[21px] font-bold mt-1 ${
+              isPositive ? 'text-[var(--up-text)]' : 'text-[var(--down-text)]'
             }`}
           >
             {backtest.totalReturnPct >= 0 ? '+' : ''}
             {backtest.totalReturnPct.toFixed(2)}%
           </div>
         </div>
-        <div className="p-3.5">
-          <div className="font-sans text-[10.5px] text-[#6D7582]">Win Rate</div>
-          <div className="text-[18px] font-semibold text-[#F5F6F8] mt-0.5">
+
+        <div className="qp-subcard p-4">
+          <div className="font-sans text-[11.5px] font-medium text-[var(--text-muted)]">
+            Win Rate
+          </div>
+          <div className="text-[21px] font-bold text-[var(--text-primary)] mt-1">
             {backtest.winRate.toFixed(1)}%
           </div>
-          <div className="text-[10px] text-[#5F6672]">
-            {backtest.wins}W / {backtest.losses}L ({backtest.totalTrades} trades)
+          <div className="font-sans text-[11px] text-[var(--text-muted)] mt-0.5">
+            {backtest.wins} wins · {backtest.losses} losses
           </div>
         </div>
-        <div className="p-3.5">
-          <div className="font-sans text-[10.5px] text-[#6D7582]">Profit Factor</div>
-          <div className="text-[18px] font-semibold text-[#F5F6F8] mt-0.5">
-            {backtest.profitFactor.toFixed(2)}
+
+        <div className="qp-subcard p-4">
+          <div className="font-sans text-[11.5px] font-medium text-[var(--text-muted)]">
+            Profit Factor
+          </div>
+          <div className="text-[21px] font-bold text-[var(--text-primary)] mt-1">
+            {backtest.profitFactor.toFixed(2)}x
+          </div>
+          <div className="font-sans text-[11px] text-[var(--text-muted)] mt-0.5">
+            Gross wins ÷ losses
           </div>
         </div>
-        <div className="p-3.5">
-          <div className="font-sans text-[10.5px] text-[#6D7582]">Sharpe Ratio</div>
-          <div className="text-[18px] font-semibold text-[#F5F6F8] mt-0.5">
+
+        <div className="qp-subcard p-4">
+          <div className="font-sans text-[11.5px] font-medium text-[var(--text-muted)]">
+            Sharpe Ratio
+          </div>
+          <div className="text-[21px] font-bold text-[var(--text-primary)] mt-1">
             {backtest.sharpeRatio.toFixed(2)}
           </div>
+          <div className="font-sans text-[11px] text-[var(--text-muted)] mt-0.5">
+            Smoothness of gains
+          </div>
         </div>
-        <div className="p-3.5">
-          <div className="font-sans text-[10.5px] text-[#6D7582]">Expectancy (R)</div>
+
+        <div className="qp-subcard p-4">
+          <div className="font-sans text-[11.5px] font-medium text-[var(--text-muted)]">
+            Avg Edge / Trade
+          </div>
           <div
-            className={`text-[18px] font-semibold mt-0.5 ${
-              backtest.expectancyR >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'
+            className={`text-[21px] font-bold mt-1 ${
+              backtest.expectancyR >= 0 ? 'text-[var(--up-text)]' : 'text-[var(--down-text)]'
             }`}
           >
             {backtest.expectancyR >= 0 ? '+' : ''}
             {backtest.expectancyR.toFixed(2)}R
           </div>
+          <div className="font-sans text-[11px] text-[var(--text-muted)] mt-0.5">
+            Multiple of risk
+          </div>
         </div>
-        <div className="p-3.5">
-          <div className="font-sans text-[10.5px] text-[#6D7582]">Max Drawdown</div>
-          <div className="text-[18px] font-semibold text-[#F87171] mt-0.5">
+
+        <div className="qp-subcard p-4">
+          <div className="font-sans text-[11.5px] font-medium text-[var(--text-muted)]">
+            Worst Dip (Drawdown)
+          </div>
+          <div className="text-[21px] font-bold text-[var(--down-text)] mt-1">
             -{backtest.maxDrawdownPct.toFixed(2)}%
+          </div>
+          <div className="font-sans text-[11px] text-[var(--text-muted)] mt-0.5">
+            Peak-to-valley drop
           </div>
         </div>
       </div>
 
-      {/* Equity Curve + Trade Ledger */}
+      {/* Equity Curve + Trade History */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-5 border border-[#1E222A] rounded-[5px] bg-[#0D0F12] overflow-hidden flex flex-col justify-between">
-          <div className="px-4 py-2.5 border-b border-[#1E222A] bg-[#0E1013] flex items-center justify-between text-xs">
-            <span className="font-medium text-[#ECEEF2]">Equity Curve (Indexed 100)</span>
-            <span className="font-mono text-[11px] text-[#7D8592]">
+        <div className="lg:col-span-5 qp-subcard p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[14px] font-bold text-[var(--text-primary)]">
+              Account Growth Curve (Start = 100)
+            </span>
+            <span className="font-mono text-[11.5px] text-[var(--text-muted)]">
               {minEq.toFixed(2)} – {maxEq.toFixed(2)}
             </span>
           </div>
 
-          <div className="p-4 flex flex-col gap-2">
-            <div className="w-full h-[155px]">
-              {pathD ? (
-                <svg viewBox="0 0 640 140" className="w-full h-full" preserveAspectRatio="none">
-                  <defs>
-                    <linearGradient id="eqFillClean" x1="0" y1="0" x2="0" y2="1">
-                      <stop
-                        offset="0%"
-                        stopColor={isPositive ? '#22C55E' : '#EF4444'}
-                        stopOpacity="0.18"
-                      />
-                      <stop
-                        offset="100%"
-                        stopColor={isPositive ? '#22C55E' : '#EF4444'}
-                        stopOpacity="0.0"
-                      />
-                    </linearGradient>
-                  </defs>
-                  <line
-                    x1="0"
-                    y1={baselineY}
-                    x2="640"
-                    y2={baselineY}
-                    stroke="#262A34"
-                    strokeDasharray="4 4"
-                    strokeWidth="1"
-                  />
-                  <path d={areaD} fill="url(#eqFillClean)" />
-                  <path
-                    d={pathD}
-                    fill="none"
-                    stroke={isPositive ? '#22C55E' : '#EF4444'}
-                    strokeWidth="1.8"
-                  />
-                </svg>
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-xs text-[#5F6672] font-mono">
-                  Insufficient bars for simulation
-                </div>
-              )}
-            </div>
-
-            <p className="text-[11.5px] text-[#7D8592] leading-relaxed">
-              Evaluates historical signals strictly bar-by-bar with zero lookahead, exiting on the first touch of take-profit, stop-loss, time limit, or session close.
-            </p>
+          <div className="w-full h-[165px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-3">
+            {pathD ? (
+              <svg viewBox="0 0 640 150" className="w-full h-full" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="eqFillWarm" x1="0" y1="0" x2="0" y2="1">
+                    <stop
+                      offset="0%"
+                      stopColor={isPositive ? '#10B981' : '#F43F5E'}
+                      stopOpacity="0.24"
+                    />
+                    <stop
+                      offset="100%"
+                      stopColor={isPositive ? '#10B981' : '#F43F5E'}
+                      stopOpacity="0.0"
+                    />
+                  </linearGradient>
+                </defs>
+                <line
+                  x1="0"
+                  y1={baselineY}
+                  x2="640"
+                  y2={baselineY}
+                  stroke="var(--border-strong)"
+                  strokeDasharray="4 4"
+                  strokeWidth="1"
+                />
+                <path d={areaD} fill="url(#eqFillWarm)" />
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke={isPositive ? 'var(--up)' : 'var(--down)'}
+                  strokeWidth="2.2"
+                />
+              </svg>
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
+                Not enough bars in window for simulation
+              </div>
+            )}
           </div>
+
+          <p className="text-[12px] text-[var(--text-muted)] leading-relaxed">
+            Tip: Toggle <strong className="text-[var(--text-secondary)]">Past Signals</strong> above the price chart to see each historical entry marker directly on the chart.
+          </p>
         </div>
 
-        <div className="lg:col-span-7 border border-[#1E222A] rounded-[5px] bg-[#0D0F12] overflow-hidden flex flex-col">
-          <div className="px-4 py-2.5 border-b border-[#1E222A] bg-[#0E1013] flex items-center justify-between">
-            <span className="text-[12.5px] font-medium text-[#ECEEF2]">
-              Simulated Trade Ledger
+        <div className="lg:col-span-7 qp-subcard overflow-hidden flex flex-col">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[14px] font-bold text-[var(--text-primary)]">
+              Simulated Trade Log ({backtest.totalTrades})
             </span>
-            <span className="text-[11px] font-mono text-[#7D8592]">
-              Avg Win +{backtest.avgWinPct.toFixed(2)}% · Avg Loss -{backtest.avgLossPct.toFixed(2)}%
+            <span className="text-[12px] font-mono text-[var(--text-secondary)]">
+              Avg Win <strong className="text-[var(--up-text)]">+{backtest.avgWinPct.toFixed(2)}%</strong> · Avg Loss{' '}
+              <strong className="text-[var(--down-text)]">-{backtest.avgLossPct.toFixed(2)}%</strong>
             </span>
           </div>
 
           {backtest.trades.length === 0 ? (
-            <div className="flex-1 flex items-center justify-center py-10 text-xs text-[#5F6672]">
-              No completed signals triggered in the active window.
+            <div className="flex-1 flex items-center justify-center py-12 text-[13px] text-[var(--text-muted)]">
+              No completed trades triggered in this window—the filter kept cash safe on the sidelines.
             </div>
           ) : (
-            <div className="overflow-x-auto max-h-[225px] overflow-y-auto">
-              <table className="w-full text-left font-mono text-[11.5px]">
-                <thead className="sticky top-0 bg-[#0E1013]">
-                  <tr className="border-b border-[#181B22] text-[10px] uppercase tracking-[0.04em] text-[#5F6672]">
-                    <th className="py-2 pl-4 pr-2 font-sans font-medium">Side</th>
-                    <th className="py-2 px-2 font-sans font-medium">Window (ET)</th>
-                    <th className="py-2 px-2 font-sans font-medium">Entry → Exit</th>
-                    <th className="py-2 px-2 font-sans font-medium">Trigger</th>
-                    <th className="py-2 pl-2 pr-4 text-right font-sans font-medium">Net Return</th>
+            <div className="overflow-x-auto max-h-[250px] overflow-y-auto">
+              <table className="w-full text-left text-[12.5px]">
+                <thead className="sticky top-0 bg-[var(--bg-surface)]">
+                  <tr className="border-b border-[var(--border-subtle)] text-[11px] uppercase tracking-[0.03em] text-[var(--text-muted)]">
+                    <th className="py-2.5 pl-5 pr-2 font-semibold">Direction</th>
+                    <th className="py-2.5 px-2 font-semibold">Time (ET)</th>
+                    <th className="py-2.5 px-2 font-semibold">Entry → Exit</th>
+                    <th className="py-2.5 px-2 font-semibold">How It Closed</th>
+                    <th className="py-2.5 pl-2 pr-5 text-right font-semibold">Result</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#161920]">
+                <tbody className="divide-y divide-[var(--border-subtle)] font-mono">
                   {backtest.trades.map((tr, idx) => (
-                    <tr key={idx} className="hover:bg-[#12151B]">
-                      <td className="py-2 pl-4 pr-2">
+                    <tr key={idx} className="hover:bg-[var(--bg-hover)]">
+                      <td className="py-2.5 pl-5 pr-2 font-sans">
                         <span
-                          className={
-                            tr.side === 'LONG'
-                              ? 'text-[#4ADE80] font-medium'
-                              : 'text-[#F87171] font-medium'
-                          }
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                            tr.side === 'LONG' ? 'qp-pill-up' : 'qp-pill-down'
+                          }`}
                         >
-                          {tr.side}
+                          {tr.side === 'LONG' ? 'Buy' : 'Short'}
                         </span>
                       </td>
-                      <td className="py-2 px-2 text-[#7D8592]">
+                      <td className="py-2.5 px-2 text-[var(--text-muted)]">
                         {formatTimeET(tr.entryTime)} – {formatTimeET(tr.exitTime)}
                       </td>
-                      <td className="py-2 px-2 text-[#D0D5DD]">
+                      <td className="py-2.5 px-2 text-[var(--text-primary)]">
                         {formatPrice(tr.entryPrice, currency)} → {formatPrice(tr.exitPrice, currency)}
                       </td>
-                      <td className="py-2 px-2 text-[#949BA6]">
-                        {tr.exitReason.replace('_BARRIER', '').replace('_CLOSE', '')}
+                      <td className="py-2.5 px-2 font-sans text-[12px] text-[var(--text-secondary)]">
+                        {friendlyExitReason(tr.exitReason)}
                       </td>
                       <td
-                        className={`py-2 pl-2 pr-4 text-right font-medium ${
-                          tr.returnPct >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'
+                        className={`py-2.5 pl-2 pr-5 text-right font-semibold ${
+                          tr.returnPct >= 0
+                            ? 'text-[var(--up-text)]'
+                            : 'text-[var(--down-text)]'
                         }`}
                       >
                         {tr.returnPct >= 0 ? '+' : ''}
                         {tr.returnPct.toFixed(2)}%{' '}
-                        <span className="text-[10.5px] text-[#5F6672] font-normal">
+                        <span className="text-[11px] text-[var(--text-muted)] font-normal">
                           ({tr.rMultiple >= 0 ? '+' : ''}
                           {tr.rMultiple.toFixed(1)}R)
                         </span>

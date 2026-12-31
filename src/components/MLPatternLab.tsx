@@ -21,7 +21,7 @@ function AnalogSparkline({
   const toPath = (pts: number[]) => {
     if (pts.length < 2) return '';
     const w = 130;
-    const h = 40;
+    const h = 42;
     const pad = 4;
     return pts
       .map((v, i) => {
@@ -33,23 +33,27 @@ function AnalogSparkline({
   };
 
   const matchColor =
-    outcome === 'UP' ? '#22C55E' : outcome === 'DOWN' ? '#EF4444' : '#949BA6';
+    outcome === 'UP'
+      ? 'var(--up)'
+      : outcome === 'DOWN'
+      ? 'var(--down)'
+      : 'var(--text-muted)';
 
   return (
-    <svg viewBox="0 0 130 40" className="w-full h-[40px]">
+    <svg viewBox="0 0 130 42" className="w-full h-[42px]">
       <path
         d={toPath(matchPath)}
         fill="none"
         stroke={matchColor}
-        strokeWidth="1.4"
+        strokeWidth="1.6"
         strokeDasharray="3 2"
-        opacity="0.85"
+        opacity="0.9"
       />
       <path
         d={toPath(currentPath)}
         fill="none"
-        stroke="#ECEEF2"
-        strokeWidth="1.6"
+        stroke="var(--text-primary)"
+        strokeWidth="1.7"
       />
     </svg>
   );
@@ -64,7 +68,7 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
     const maxV = Math.max(101, ...allVals);
     const span = Math.max(maxV - minV, 0.5);
     const w = 540;
-    const h = 130;
+    const h = 135;
     const padY = 10;
 
     const toX = (i: number) => (i / (pts.length - 1)) * w;
@@ -82,8 +86,8 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
 
   if (!mlReport) {
     return (
-      <div className="border border-[#1E222A] bg-[#0D0F12] rounded-[5px] p-8 text-center text-xs text-[#7D8592]">
-        Historical 60-day intraday bars are required to run walk-forward forecasting for {symbol}.
+      <div className="qp-subcard p-8 text-center text-[13.5px] text-[var(--text-secondary)]">
+        Historical 60-day intraday bars are required to run multi-horizon AI forecasting for {symbol}.
       </div>
     );
   }
@@ -100,509 +104,432 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Top Section Header */}
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex items-baseline gap-2.5 flex-wrap">
-          <h2 className="text-[14px] font-semibold text-[#F5F6F8] tracking-[-0.01em]">
-            Multi-Horizon Ensemble Forecast
+      {/* Friendly Plain-English Header */}
+      <div className="qp-subcard p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-3xl">
+          <h2 className="text-[16px] font-bold text-[var(--text-primary)] tracking-[-0.01em]">
+            Multi-Timeframe AI Forecast &amp; Historical Accuracy
           </h2>
-          <span className="text-[12px] text-[#7D8592]">
-            {(multiHorizonMoE?.totalTrainingBars ?? 9450216).toLocaleString()} bars ·{' '}
-            {multiHorizonMoE?.universeTickers ?? 407} feeds · 64 causal features · 9 learners
-          </span>
+          <p className="text-[13px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+            Trained on{' '}
+            <strong className="text-[var(--text-primary)]">
+              {(multiHorizonMoE?.totalTrainingBars ?? 9450216).toLocaleString()} real market bars
+            </strong>{' '}
+            across {multiHorizonMoE?.universeTickers ?? 407} feeds. The ensemble checks 6 timeframes and 9 independent AI models simultaneously—filtering out noisy coin-flip moments so you only trade high-odds setups.
+          </p>
         </div>
 
-        <div className="flex items-center gap-3 font-mono text-[11px] text-[#7D8592]">
-          <span>
-            Per-stock OOS:{' '}
-            <strong className="text-[#D0D5DD] font-medium">
-              {mlReport.oosTestSamples.toLocaleString()}
-            </strong>{' '}
-            tests ({mlReport.trainingTimeMs}ms)
-          </span>
-          <span className="text-[#2C313C]">·</span>
-          <span className={oosMetrics.edgeVerified ? 'text-[#4ADE80]' : 'text-[#EAB308]'}>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span
+            className={`px-3 py-1.5 rounded-xl text-[12px] font-semibold ${
+              oosMetrics.edgeVerified ? 'qp-pill-up' : 'qp-pill-warn'
+            }`}
+          >
             {oosMetrics.edgeVerified
-              ? `OOS Verified (${(models.oosAuthorityWeight * 100).toFixed(0)}% wt)`
-              : `Throttled (${(models.oosAuthorityWeight * 100).toFixed(0)}% wt)`}
+              ? `Stock-Specific AI Verified (${(models.oosAuthorityWeight * 100).toFixed(0)}% weight)`
+              : `Conservative Weight (${(models.oosAuthorityWeight * 100).toFixed(0)}% weight)`}
           </span>
         </div>
       </div>
 
-      {/* Block 1: 6-Horizon + 9-Learner Institutional Forecast Ledger */}
+      {/* Block 1: 6-Timeframe Visual Forecast + Conviction Tier Accuracy Table */}
       {multiHorizonMoE ? (
-        <div className="border border-[#1E222A] rounded-[5px] bg-[#0D0F12] overflow-hidden flex flex-col">
-          {/* Sub-Header Bar */}
-          <div className="px-4 py-2.5 border-b border-[#1E222A] bg-[#0E1013] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-3 flex-wrap text-[12px]">
-              <span className="font-medium text-[#ECEEF2]">Horizon & Sub-Model Consensus</span>
-              <span className="font-mono text-[11px] text-[#7D8592]">
-                Benchmark ETF <strong className="text-[#D0D5DD] font-medium">{multiHorizonMoE.sectorEtf}</strong>
-                {multiHorizonMoE.macroSnapshot?.vixLevel != null
-                  ? ` · VIX ${multiHorizonMoE.macroSnapshot.vixLevel}`
-                  : ''}
-                {multiHorizonMoE.macroSnapshot?.tnxYield != null
-                  ? ` · 10Y ${multiHorizonMoE.macroSnapshot.tnxYield}%`
-                  : ''}
-              </span>
-            </div>
+        <div className="flex flex-col gap-5">
+          {/* 6 Timeframes + Overall Composite Cards */}
+          <div className="qp-subcard p-4 sm:p-5 flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-[14.5px] font-bold text-[var(--text-primary)]">
+                  Upside Probability Across All 6 Timeframes
+                </h3>
+                <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
+                  Above 52% leans bullish · Below 48% leans bearish · Sector benchmark{' '}
+                  <strong className="font-mono text-[var(--text-secondary)]">
+                    {multiHorizonMoE.sectorEtf}
+                  </strong>
+                  {multiHorizonMoE.macroSnapshot?.vixLevel != null
+                    ? ` · VIX ${multiHorizonMoE.macroSnapshot.vixLevel}`
+                    : ''}
+                  {multiHorizonMoE.macroSnapshot?.tnxYield != null
+                    ? ` · 10Y Yield ${multiHorizonMoE.macroSnapshot.tnxYield}%`
+                    : ''}
+                </p>
+              </div>
 
-            <div className="flex items-center gap-2.5 font-mono text-[11px] flex-wrap">
-              <span className="text-[#B5BCC7]">
-                {multiHorizonMoE.horizonAgreeCount ?? 0}/{multiHorizonMoE.totalHorizons ?? 6}H ·{' '}
-                {multiHorizonMoE.primary9AgreeCount ?? 0}/{multiHorizonMoE.totalLearners ?? 9}L Agree
-              </span>
-              <span className="text-[#2C313C]">|</span>
-              <span className="text-[#7D8592]">
-                Regime Gate:{' '}
-                <strong className="text-[#D0D5DD] font-medium">
-                  {multiHorizonMoE.activeExpert.replace('_', ' ')}
-                </strong>{' '}
-                ({multiHorizonMoE.expertGates.trendingPct}T /{' '}
-                {multiHorizonMoE.expertGates.meanRevertingPct}MR /{' '}
-                {multiHorizonMoE.expertGates.highVolPct}HV)
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-[3px] border font-medium ${
-                  multiHorizonMoE.convictionTier === 'A+_SNIPER' ||
-                  multiHorizonMoE.convictionTier === 'STRONG_SIGNAL'
-                    ? 'bg-[#13261B] text-[#4ADE80] border-[#214B32]'
+              <div className="flex items-center gap-2 flex-wrap text-[12px]">
+                <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-mono text-[var(--text-secondary)]">
+                  {multiHorizonMoE.horizonAgreeCount ?? 0}/{multiHorizonMoE.totalHorizons ?? 6} Timeframes ·{' '}
+                  {multiHorizonMoE.primary9AgreeCount ?? 0}/{multiHorizonMoE.totalLearners ?? 9} Models Agree
+                </span>
+                <span
+                  className={`px-3 py-1 rounded-lg font-semibold ${
+                    multiHorizonMoE.convictionTier === 'A+_SNIPER' ||
+                    multiHorizonMoE.convictionTier === 'STRONG_SIGNAL'
+                      ? 'qp-pill-up'
+                      : multiHorizonMoE.metaLabelerPass
+                      ? 'bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent)]'
+                      : 'qp-pill-neutral'
+                  }`}
+                >
+                  {multiHorizonMoE.convictionTier === 'A+_SNIPER'
+                    ? 'A+ Sniper Tier'
+                    : multiHorizonMoE.convictionTier === 'STRONG_SIGNAL'
+                    ? 'Strong Signal Tier'
                     : multiHorizonMoE.metaLabelerPass
-                    ? 'bg-[#18212D] text-[#93C5FD] border-[#26384F]'
-                    : 'bg-[#1A1D24] text-[#949BA6] border-[#2A2F3B]'
-                }`}
-              >
-                {multiHorizonMoE.convictionTier === 'A+_SNIPER'
-                  ? 'A+ Sniper Tier'
-                  : multiHorizonMoE.convictionTier === 'STRONG_SIGNAL'
-                  ? 'Strong Tier'
-                  : multiHorizonMoE.metaLabelerPass
-                  ? 'Active Tier'
-                  : 'Meta Hold'}
-                {multiHorizonMoE.expectedTierAccuracyPct != null
-                  ? ` · ${multiHorizonMoE.expectedTierAccuracyPct.toFixed(1)}% OOS`
-                  : ''}
-              </span>
-            </div>
-          </div>
-
-          {/* Flush 7-Cell Multi-Horizon Probability Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 divide-y sm:divide-y-0 sm:divide-x divide-[#1E222A] border-b border-[#1E222A] font-mono">
-            <div className="p-3.5 col-span-2 flex flex-col justify-between bg-[#111317]">
-              <div className="flex items-center justify-between text-[10.5px]">
-                <span className="font-sans uppercase tracking-[0.05em] text-[#7D8592] font-medium">
-                  6-Horizon Composite
+                    ? 'Active Signal Tier'
+                    : 'Wait / Hold Tier'}
+                  {multiHorizonMoE.expectedTierAccuracyPct != null
+                    ? ` · ${multiHorizonMoE.expectedTierAccuracyPct.toFixed(1)}% Hist. Acc`
+                    : ''}
                 </span>
-                <span className="text-[#949BA6]">
-                  Meta {multiHorizonMoE.metaLabelerProbPct}%
-                </span>
-              </div>
-              <div
-                className={`text-[20px] font-semibold mt-1 ${
-                  multiHorizonMoE.fusedProbUp >= 53
-                    ? 'text-[#4ADE80]'
-                    : multiHorizonMoE.fusedProbUp <= 47
-                    ? 'text-[#F87171]'
-                    : 'text-[#F5F6F8]'
-                }`}
-              >
-                {multiHorizonMoE.fusedProbUp.toFixed(1)}% Up
-              </div>
-              <div
-                className="text-[10px] text-[#5F6672] whitespace-nowrap overflow-hidden text-ellipsis mt-0.5"
-                title={multiHorizonMoE.fusionFormula ?? '6-Horizon Risk-Budget Log-Odds'}
-              >
-                {(multiHorizonMoE.fusionFormula ?? '6-Horizon Risk-Budget Log-Odds')
-                  .replace(/\s*•\s*/g, ' · ')
-                  .replace(/\s*\+\s*6H Meta/i, '')}
               </div>
             </div>
 
-            {[
-              { label: '2m Micro', sub: '2.40M bars', val: multiHorizonMoE.p2mProbUp ?? multiHorizonMoE.p5mProbUp },
-              { label: '5m Intra', sub: '1.90M bars', val: multiHorizonMoE.p5mProbUp },
-              { label: '15m Swing', sub: '635k bars', val: multiHorizonMoE.p15mProbUp ?? multiHorizonMoE.p5mProbUp },
-              { label: '30m Session', sub: '318k bars', val: multiHorizonMoE.p30mProbUp ?? multiHorizonMoE.p60mProbUp },
-              { label: '60m Macro', sub: '2.07M bars', val: multiHorizonMoE.p60mProbUp },
-              { label: '1D Structural', sub: '2.12M bars', val: multiHorizonMoE.p1dProbUp },
-            ].map((h) => (
-              <div key={h.label} className="p-3.5 flex flex-col justify-between">
-                <span className="font-sans text-[11px] text-[#7D8592]">{h.label}</span>
-                <span
-                  className={`text-[14px] font-semibold mt-1 ${
-                    h.val >= 52
-                      ? 'text-[#4ADE80]'
-                      : h.val <= 48
-                      ? 'text-[#F87171]'
-                      : 'text-[#ECEEF2]'
+            {/* Grid: Overall Composite + 6 Individual Horizons */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+              {/* Overall Composite Card */}
+              <div className="bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl p-3.5 flex flex-col justify-between gap-2">
+                <div className="text-[12px] font-bold text-[var(--text-primary)]">
+                  Overall AI
+                </div>
+                <div
+                  className={`font-mono text-[21px] font-bold ${
+                    multiHorizonMoE.fusedProbUp >= 52.5
+                      ? 'text-[var(--up-text)]'
+                      : multiHorizonMoE.fusedProbUp <= 47.5
+                      ? 'text-[var(--down-text)]'
+                      : 'text-[var(--text-primary)]'
                   }`}
                 >
-                  {h.val.toFixed(1)}%
-                </span>
-                <span className="text-[10px] text-[#5F6672] mt-0.5">{h.sub}</span>
-              </div>
-            ))}
-          </div>
-
-          {/* Flush 9-Learner Orthogonal Sub-Model Strip */}
-          <div className="grid grid-cols-3 sm:grid-cols-3 lg:grid-cols-9 divide-x divide-y lg:divide-y-0 divide-[#1A1D24] border-b border-[#1E222A] bg-[#0B0D10] font-mono">
-            {[
-              { label: 'Elastic-Net', val: multiHorizonMoE.subModels.logisticProbUp },
-              { label: 'HistGBDT', val: multiHorizonMoE.subModels.plattGbdtProbUp },
-              {
-                label: 'CatBoost',
-                val:
-                  multiHorizonMoE.subModels.catObliviousProbUp ??
-                  multiHorizonMoE.subModels.plattGbdtProbUp,
-              },
-              {
-                label: 'Extra-Trees',
-                val:
-                  multiHorizonMoE.subModels.extraTreesProbUp ??
-                  multiHorizonMoE.subModels.plattGbdtProbUp,
-              },
-              {
-                label: 'Gated FM',
-                val:
-                  multiHorizonMoE.subModels.gatedFmProbUp ??
-                  multiHorizonMoE.subModels.logisticProbUp,
-              },
-              { label: 'Residual MLP', val: multiHorizonMoE.subModels.residualMlpProbUp },
-              { label: 'Regime MoE', val: multiHorizonMoE.subModels.moeProbUp },
-              {
-                label: 'Temporal Net',
-                val:
-                  multiHorizonMoE.subModels.temporalNetProbUp ??
-                  multiHorizonMoE.subModels.residualMlpProbUp,
-              },
-              {
-                label: 'Asym GBDT',
-                val:
-                  multiHorizonMoE.subModels.asymGbdtProbUp ??
-                  multiHorizonMoE.subModels.plattGbdtProbUp,
-              },
-            ].map((lrn) => (
-              <div key={lrn.label} className="px-3 py-2 flex flex-col gap-0.5">
-                <span className="font-sans text-[10.5px] text-[#6D7582] whitespace-nowrap">
-                  {lrn.label}
-                </span>
-                <span
-                  className={`text-[12.5px] font-medium ${
-                    lrn.val >= 51.5
-                      ? 'text-[#4ADE80]'
-                      : lrn.val <= 48.5
-                      ? 'text-[#F87171]'
-                      : 'text-[#D0D5DD]'
-                  }`}
+                  {multiHorizonMoE.fusedProbUp.toFixed(1)}% Up
+                </div>
+                <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${
+                      multiHorizonMoE.fusedProbUp >= 52.5
+                        ? 'bg-[var(--up)]'
+                        : multiHorizonMoE.fusedProbUp <= 47.5
+                        ? 'bg-[var(--down)]'
+                        : 'bg-[var(--accent)]'
+                    }`}
+                    style={{
+                      width: `${Math.max(5, Math.min(95, multiHorizonMoE.fusedProbUp))}%`,
+                    }}
+                  />
+                </div>
+                <div
+                  className="text-[11px] font-mono text-[var(--text-muted)]"
+                  title={multiHorizonMoE.fusionFormula}
                 >
-                  {lrn.val.toFixed(1)}%
-                </span>
+                  Meta Filter {multiHorizonMoE.metaLabelerProbPct}%
+                </div>
               </div>
-            ))}
-          </div>
 
-          {/* Out-of-Sample Held-Out Performance Table by Conviction Tier */}
-          {multiHorizonMoE.tierBenchmarks && multiHorizonMoE.tierBenchmarks.length >= 4 ? (
-            <div className="overflow-x-auto">
-              <div className="px-4 py-2 border-b border-[#181B22] bg-[#0E1013] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-medium text-[#B5BCC7]">
-                  Held-Out Vault Benchmark by Conviction Tier (Top-120 Liquid Day-Trading Universe)
-                </span>
-                <span className="font-mono text-[10.5px] text-[#5F6672]">
-                  Global wall-clock purged · TP 1.75x ≥ SL 1.65x ATR (1.06:1 R:R) · 2 bps cost · EOD flat
-                </span>
-              </div>
-              <table className="w-full text-left font-mono text-[11.5px]">
-                <thead>
-                  <tr className="border-b border-[#181B22] text-[10px] uppercase tracking-[0.04em] text-[#5F6672]">
-                    <th className="py-2 pl-4 pr-3 font-sans font-medium">Conviction Tier</th>
-                    <th className="py-2 px-3 text-right font-sans font-medium">OOS Signals</th>
-                    <th className="py-2 px-3 text-right font-sans font-medium">1:1 Directional Acc</th>
-                    <th className="py-2 px-3 text-right font-sans font-medium">Executed Trades</th>
-                    <th className="py-2 px-3 text-right font-sans font-medium">Barrier Win Rate</th>
-                    <th className="py-2 px-3 text-right font-sans font-medium">Profit Factor</th>
-                    <th className="py-2 px-3 text-right font-sans font-medium">Sharpe</th>
-                    <th className="py-2 pl-3 pr-4 text-right font-sans font-medium">Avg Net / Trade</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#161920]">
-                  {multiHorizonMoE.tierBenchmarks.map((tb, idx) => {
-                    const isActiveTier =
-                      (idx === 3 && multiHorizonMoE.convictionTier === 'A+_SNIPER') ||
-                      (idx === 2 && multiHorizonMoE.convictionTier === 'STRONG_SIGNAL') ||
-                      (idx === 1 && multiHorizonMoE.convictionTier === 'ACTIVE_SIGNAL') ||
-                      (idx === 0 &&
-                        (!multiHorizonMoE.convictionTier ||
-                          multiHorizonMoE.convictionTier === 'NO_EDGE_HOLD'));
-                    const cleanTitle = tb.tier.replace(/\s*\(Top-120.*?\)/i, '');
-
-                    return (
-                      <tr
-                        key={tb.tier}
+              {[
+                {
+                  label: '2-Min Scalp',
+                  sub: 'Next few mins',
+                  val: multiHorizonMoE.p2mProbUp ?? multiHorizonMoE.p5mProbUp,
+                },
+                {
+                  label: '5-Min Intraday',
+                  sub: '15–45 min view',
+                  val: multiHorizonMoE.p5mProbUp,
+                },
+                {
+                  label: '15-Min Swing',
+                  sub: '1–2 hour view',
+                  val: multiHorizonMoE.p15mProbUp ?? multiHorizonMoE.p5mProbUp,
+                },
+                {
+                  label: '30-Min Session',
+                  sub: 'Half-day view',
+                  val: multiHorizonMoE.p30mProbUp ?? multiHorizonMoE.p60mProbUp,
+                },
+                {
+                  label: '1-Hour Macro',
+                  sub: 'Multi-day flow',
+                  val: multiHorizonMoE.p60mProbUp,
+                },
+                {
+                  label: 'Daily Trend',
+                  sub: '25-yr cycles',
+                  val: multiHorizonMoE.p1dProbUp,
+                },
+              ].map((h) => {
+                const bias =
+                  h.val >= 52 ? 'Bullish' : h.val <= 48 ? 'Bearish' : 'Neutral';
+                return (
+                  <div
+                    key={h.label}
+                    className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-3.5 flex flex-col justify-between gap-2"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                        {h.label}
+                      </span>
+                    </div>
+                    <div
+                      className={`font-mono text-[18px] font-bold ${
+                        h.val >= 52
+                          ? 'text-[var(--up-text)]'
+                          : h.val <= 48
+                          ? 'text-[var(--down-text)]'
+                          : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {h.val.toFixed(1)}%
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          h.val >= 52
+                            ? 'bg-[var(--up)]'
+                            : h.val <= 48
+                            ? 'bg-[var(--down)]'
+                            : 'bg-[var(--text-muted)]'
+                        }`}
+                        style={{ width: `${Math.max(6, Math.min(94, h.val))}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                      <span>{h.sub}</span>
+                      <span
                         className={
-                          isActiveTier
-                            ? 'bg-[#151922]'
-                            : 'hover:bg-[#12151B] transition-colors'
+                          bias === 'Bullish'
+                            ? 'text-[var(--up-text)] font-medium'
+                            : bias === 'Bearish'
+                            ? 'text-[var(--down-text)] font-medium'
+                            : ''
                         }
                       >
-                        <td
-                          className={`py-2.5 pl-4 pr-3 font-sans font-medium text-[#ECEEF2] flex items-center gap-2 ${
-                            isActiveTier ? 'border-l-2 border-l-[#ECEEF2]' : ''
-                          }`}
+                        {bias}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* 9 Independent AI Sub-Models Strip */}
+            <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-col gap-2">
+              <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
+                9 Independent AI Sub-Model Votes (% Chance Up)
+              </span>
+              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 font-mono">
+                {[
+                  { label: 'Elastic-Net', val: multiHorizonMoE.subModels.logisticProbUp },
+                  { label: 'HistGBDT', val: multiHorizonMoE.subModels.plattGbdtProbUp },
+                  {
+                    label: 'CatBoost',
+                    val:
+                      multiHorizonMoE.subModels.catObliviousProbUp ??
+                      multiHorizonMoE.subModels.plattGbdtProbUp,
+                  },
+                  {
+                    label: 'Extra-Trees',
+                    val:
+                      multiHorizonMoE.subModels.extraTreesProbUp ??
+                      multiHorizonMoE.subModels.plattGbdtProbUp,
+                  },
+                  {
+                    label: 'Gated FM',
+                    val:
+                      multiHorizonMoE.subModels.gatedFmProbUp ??
+                      multiHorizonMoE.subModels.logisticProbUp,
+                  },
+                  { label: 'Residual MLP', val: multiHorizonMoE.subModels.residualMlpProbUp },
+                  { label: 'Regime MoE', val: multiHorizonMoE.subModels.moeProbUp },
+                  {
+                    label: 'Temporal Net',
+                    val:
+                      multiHorizonMoE.subModels.temporalNetProbUp ??
+                      multiHorizonMoE.subModels.residualMlpProbUp,
+                  },
+                  {
+                    label: 'Asym GBDT',
+                    val:
+                      multiHorizonMoE.subModels.asymGbdtProbUp ??
+                      multiHorizonMoE.subModels.plattGbdtProbUp,
+                  },
+                ].map((lrn) => (
+                  <div
+                    key={lrn.label}
+                    className="px-2.5 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-col gap-0.5"
+                  >
+                    <span className="font-sans text-[11px] text-[var(--text-muted)] whitespace-nowrap">
+                      {lrn.label}
+                    </span>
+                    <span
+                      className={`text-[13px] font-semibold ${
+                        lrn.val >= 51.5
+                          ? 'text-[var(--up-text)]'
+                          : lrn.val <= 48.5
+                          ? 'text-[var(--down-text)]'
+                          : 'text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {lrn.val.toFixed(1)}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Verified Out-of-Sample Accuracy Table by Signal Tier */}
+          {multiHorizonMoE.tierBenchmarks && multiHorizonMoE.tierBenchmarks.length >= 4 ? (
+            <div className="qp-subcard overflow-hidden">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[14.5px] font-bold text-[var(--text-primary)]">
+                    Verified Historical Accuracy by Signal Quality Tier
+                  </h3>
+                  <p className="text-[12.5px] text-[var(--text-secondary)]">
+                    Tested on untouched future market data (Top-120 liquid day-trading stocks, including 2 bps trading costs &amp; end-of-day flat exit)
+                  </p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[12.5px]">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] uppercase tracking-[0.03em] text-[var(--text-muted)]">
+                      <th className="py-2.5 pl-5 pr-3 font-semibold">Signal Tier</th>
+                      <th className="py-2.5 px-3 font-semibold">Directional Accuracy</th>
+                      <th className="py-2.5 px-3 text-right font-semibold">Trade Win Rate</th>
+                      <th className="py-2.5 px-3 text-right font-semibold">Profit Factor</th>
+                      <th className="py-2.5 px-3 text-right font-semibold">Sharpe</th>
+                      <th className="py-2.5 pl-3 pr-5 text-right font-semibold">Avg Net / Trade</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {multiHorizonMoE.tierBenchmarks.map((tb, idx) => {
+                      const isActiveTier =
+                        (idx === 3 && multiHorizonMoE.convictionTier === 'A+_SNIPER') ||
+                        (idx === 2 && multiHorizonMoE.convictionTier === 'STRONG_SIGNAL') ||
+                        (idx === 1 && multiHorizonMoE.convictionTier === 'ACTIVE_SIGNAL') ||
+                        (idx === 0 &&
+                          (!multiHorizonMoE.convictionTier ||
+                            multiHorizonMoE.convictionTier === 'NO_EDGE_HOLD'));
+
+                      const friendlyTierNames = [
+                        {
+                          title: 'All Bars (Unfiltered)',
+                          desc: 'Every single bar without waiting for a signal',
+                        },
+                        {
+                          title: 'Buy / Sell Active',
+                          desc: 'Standard actionable Buy & Sell setups',
+                        },
+                        {
+                          title: 'Strong Buy / Sell',
+                          desc: 'High multi-timeframe & model consensus',
+                        },
+                        {
+                          title: 'A+ Sniper Setup',
+                          desc: 'Rare peak alignment across timeframes & AI filter',
+                        },
+                      ];
+                      const metaLabel = friendlyTierNames[idx] ?? {
+                        title: tb.tier,
+                        desc: '',
+                      };
+
+                      return (
+                        <tr
+                          key={tb.tier}
+                          className={
+                            isActiveTier
+                              ? 'bg-[var(--bg-selected)]'
+                              : 'hover:bg-[var(--bg-hover)] transition-colors'
+                          }
                         >
-                          <span>{cleanTitle}</span>
-                          {isActiveTier ? (
-                            <span className="px-1.5 py-[1px] rounded-[3px] bg-[#252A35] text-[#ECEEF2] font-mono text-[9.5px]">
-                              Current
+                          <td className="py-3 pl-5 pr-3">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-[var(--text-primary)]">
+                                {metaLabel.title}
+                              </span>
+                              {isActiveTier ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent)]">
+                                  Current Tier
+                                </span>
+                              ) : null}
+                            </div>
+                            <span className="text-[11.5px] text-[var(--text-muted)] block">
+                              {metaLabel.desc} ({tb.samplesOrSignals.toLocaleString()} signals ·{' '}
+                              {tb.trades.toLocaleString()} trades)
                             </span>
-                          ) : null}
-                        </td>
-                        <td className="py-2.5 px-3 text-right text-[#949BA6]">
-                          {tb.samplesOrSignals.toLocaleString()}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-semibold text-[#4ADE80]">
-                          {tb.symDirectionalAccPct.toFixed(2)}%
-                        </td>
-                        <td className="py-2.5 px-3 text-right text-[#D0D5DD]">
-                          {tb.trades.toLocaleString()}
-                        </td>
-                        <td className="py-2.5 px-3 text-right text-[#D0D5DD]">
-                          {tb.barrierWinRatePct.toFixed(2)}%
-                        </td>
-                        <td className="py-2.5 px-3 text-right text-[#ECEEF2] font-medium">
-                          {tb.profitFactor.toFixed(2)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right text-[#D0D5DD]">
-                          {tb.sharpe.toFixed(2)}
-                        </td>
-                        <td className="py-2.5 pl-3 pr-4 text-right text-[#4ADE80]">
-                          {tb.avgNetBp >= 0 ? '+' : ''}
-                          {tb.avgNetBp.toFixed(1)} bps
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          </td>
+
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-2.5 max-w-[190px]">
+                              <span className="font-mono font-bold text-[var(--up-text)] w-14 shrink-0">
+                                {tb.symDirectionalAccPct.toFixed(1)}%
+                              </span>
+                              <div className="flex-1 h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-[var(--up)]"
+                                  style={{
+                                    width: `${Math.min(100, tb.symDirectionalAccPct)}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-3 text-right font-mono text-[var(--text-primary)] font-medium">
+                            {tb.barrierWinRatePct.toFixed(1)}%
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-semibold text-[var(--text-primary)]">
+                            {tb.profitFactor.toFixed(2)}x
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-[var(--text-secondary)]">
+                            {tb.sharpe.toFixed(2)}
+                          </td>
+                          <td className="py-3 pl-3 pr-5 text-right font-mono font-semibold text-[var(--up-text)]">
+                            {tb.avgNetBp >= 0 ? '+' : ''}
+                            {tb.avgNetBp.toFixed(1)} bps
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : null}
         </div>
       ) : null}
 
-      {/* Block 2: Per-Stock Walk-Forward Equity + 3-State Markov Filter */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Left: Instrument OOS Equity Curve & KPIs */}
-        <div className="lg:col-span-7 border border-[#1E222A] rounded-[5px] bg-[#0D0F12] overflow-hidden flex flex-col">
-          <div className="px-4 py-2.5 border-b border-[#1E222A] bg-[#0E1013] flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[12.5px] font-medium text-[#ECEEF2]">
-              Instrument Walk-Forward Validation ({symbol}, 2 bps cost)
+      {/* Block 2: Similar Past Chart Patterns (60-Day Pattern Matcher) */}
+      <div className="qp-subcard p-4 sm:p-5 flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[14.5px] font-bold text-[var(--text-primary)]">
+              Similar Past Setups on {symbol} (Last 60 Days)
+            </h3>
+            <p className="text-[12.5px] text-[var(--text-secondary)]">
+              Finds the 6 closest historical price &amp; volume patterns to right now and shows what happened over the next ~70 minutes
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 font-mono text-[12px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2">
+            <span className="text-[var(--up-text)] font-semibold">
+              {analogMatches.upCount} Went Up
             </span>
-            <div className="flex items-center gap-3 font-mono text-[11px]">
-              <span className="text-[#ECEEF2] font-medium">
-                Strategy {oosMetrics.oosTotalReturnPct >= 0 ? '+' : ''}
-                {oosMetrics.oosTotalReturnPct.toFixed(2)}%
-              </span>
-              <span className="text-[#7D8592]">
-                Buy & Hold {oosMetrics.buyHoldReturnPct >= 0 ? '+' : ''}
-                {oosMetrics.buyHoldReturnPct.toFixed(2)}%
-              </span>
-            </div>
-          </div>
-
-          {/* Flush 6-Column OOS KPI Ledger */}
-          <div className="grid grid-cols-3 sm:grid-cols-6 divide-x divide-y sm:divide-y-0 divide-[#1E222A] border-b border-[#1E222A] font-mono text-xs">
-            <div className="p-2.5">
-              <div className="text-[10px] font-sans text-[#5F6672]">ROC AUC</div>
-              <div className="font-semibold text-[#ECEEF2] mt-0.5">
-                {oosMetrics.rocAuc.toFixed(3)}
-              </div>
-            </div>
-            <div className="p-2.5">
-              <div className="text-[10px] font-sans text-[#5F6672]">High-Conv Acc</div>
-              <div className="font-semibold text-[#ECEEF2] mt-0.5">
-                {oosMetrics.highConvictionAccuracyPct.toFixed(1)}%
-              </div>
-            </div>
-            <div className="p-2.5">
-              <div className="text-[10px] font-sans text-[#5F6672]">Win Rate</div>
-              <div className="font-semibold text-[#ECEEF2] mt-0.5">
-                {oosMetrics.oosWinRatePct.toFixed(1)}%
-              </div>
-            </div>
-            <div className="p-2.5">
-              <div className="text-[10px] font-sans text-[#5F6672]">Profit Factor</div>
-              <div className="font-semibold text-[#ECEEF2] mt-0.5">
-                {oosMetrics.oosProfitFactor.toFixed(2)}
-              </div>
-            </div>
-            <div className="p-2.5">
-              <div className="text-[10px] font-sans text-[#5F6672]">Sharpe</div>
-              <div className="font-semibold text-[#ECEEF2] mt-0.5">
-                {oosMetrics.oosSharpe.toFixed(2)}
-              </div>
-            </div>
-            <div className="p-2.5">
-              <div className="text-[10px] font-sans text-[#5F6672]">Brier Score</div>
-              <div className="font-semibold text-[#ECEEF2] mt-0.5">
-                {oosMetrics.brierScore.toFixed(4)}
-              </div>
-            </div>
-          </div>
-
-          <div className="p-4 flex-1 flex flex-col justify-between gap-2">
-            <div className="w-full h-[142px]">
-              {equitySvg ? (
-                <svg viewBox="0 0 540 130" className="w-full h-full" preserveAspectRatio="none">
-                  <line
-                    x1="0"
-                    y1={equitySvg.baseY}
-                    x2="540"
-                    y2={equitySvg.baseY}
-                    stroke="#252932"
-                    strokeDasharray="3 3"
-                  />
-                  <path
-                    d={equitySvg.bhLine}
-                    fill="none"
-                    stroke="#5F6672"
-                    strokeWidth="1.3"
-                    strokeDasharray="4 3"
-                  />
-                  <path
-                    d={equitySvg.stratLine}
-                    fill="none"
-                    stroke={oosMetrics.oosTotalReturnPct >= 0 ? '#22C55E' : '#ECEEF2'}
-                    strokeWidth="1.8"
-                  />
-                </svg>
-              ) : null}
-            </div>
-            <div className="flex items-center justify-between text-[10.5px] font-mono text-[#5F6672]">
-              <span>
-                Solid: OOS intraday strategy ({oosMetrics.oosTrades} trades, max DD -
-                {oosMetrics.oosMaxDrawdownPct.toFixed(1)}%)
-              </span>
-              <span>Dashed: Buy & Hold</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Right: 3-State Gaussian HMM + Calibration */}
-        <div className="lg:col-span-5 border border-[#1E222A] rounded-[5px] bg-[#0D0F12] overflow-hidden flex flex-col">
-          <div className="px-4 py-2.5 border-b border-[#1E222A] bg-[#0E1013] flex items-center justify-between">
-            <span className="text-[12.5px] font-medium text-[#ECEEF2]">
-              3-State Gaussian Markov Regime
+            <span className="text-[var(--text-muted)]">·</span>
+            <span className="text-[var(--down-text)] font-semibold">
+              {analogMatches.downCount} Went Down
             </span>
-            <span className="font-mono text-[11px] text-[#7D8592]">
-              Persistence {(hmm.persistenceScore * 100).toFixed(1)}%
-            </span>
-          </div>
-
-          {/* Flush 3-Column State Posterior Strip */}
-          <div className="grid grid-cols-3 divide-x divide-[#1E222A] border-b border-[#1E222A] font-mono">
-            {hmm.states.map((st) => {
-              const isCur = st.label === hmm.currentState;
-              const cleanName =
-                st.label === 'BULL_ACCUMULATION'
-                  ? 'Accumulation'
-                  : st.label === 'BEAR_DISTRIBUTION'
-                  ? 'Distribution'
-                  : 'Equilibrium';
-              return (
-                <div
-                  key={st.id}
-                  className={`p-3 ${isCur ? 'bg-[#151821]' : ''}`}
-                >
-                  <div className="font-sans text-[10.5px] text-[#7D8592]">{cleanName}</div>
-                  <div className="text-[16px] font-semibold text-[#F5F6F8] mt-0.5">
-                    {(st.probability * 100).toFixed(1)}%
-                  </div>
-                  <div className="text-[10px] text-[#5F6672] mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5">
-                    <span className="whitespace-nowrap">
-                      μ {st.meanReturnBps >= 0 ? '+' : ''}
-                      {st.meanReturnBps}bp
-                    </span>
-                    <span className="whitespace-nowrap">σ {st.volatilityBps}bp</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Transition Matrix + Top Feature Weights */}
-          <div className="p-3.5 flex flex-col gap-3">
-            <div className="font-mono text-[10.5px]">
-              <div className="flex justify-between text-[#5F6672] mb-1.5">
-                <span className="font-sans">Transition Matrix P(t → t+1)</span>
-                <span>LL {hmm.logLikelihood}</span>
-              </div>
-              <div className="grid grid-cols-4 gap-1 text-right border border-[#1A1D24] rounded-[4px] p-2 bg-[#0B0C0E]">
-                <div className="text-left text-[#5F6672]">From \ To</div>
-                <div className="text-[#949BA6]">Accum</div>
-                <div className="text-[#949BA6]">Equil</div>
-                <div className="text-[#949BA6]">Distrib</div>
-                {['Accum', 'Equil', 'Distrib'].map((rowLabel, rIdx) => (
-                  <React.Fragment key={rowLabel}>
-                    <div className="text-left text-[#7D8592]">{rowLabel}</div>
-                    {hmm.transitionMatrix[rIdx]?.map((p, cIdx) => (
-                      <div
-                        key={cIdx}
-                        className={
-                          rIdx === cIdx
-                            ? 'text-[#F5F6F8] font-semibold'
-                            : 'text-[#6D7582]'
-                        }
-                      >
-                        {(p * 100).toFixed(1)}%
-                      </div>
-                    ))}
-                  </React.Fragment>
-                ))}
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-[#1A1D24]">
-              <div className="text-[11px] font-medium text-[#949BA6] mb-1.5">
-                Primary Feature Attribution ({symbol})
-              </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[10.5px]">
-                {featureImportance.slice(0, 6).map((fi) => (
-                  <div
-                    key={fi.feature}
-                    className="flex items-center justify-between border-b border-[#161920] py-0.5"
-                  >
-                    <span className="font-sans text-[#949BA6] truncate pr-2">{fi.label}</span>
-                    <span
-                      className={
-                        fi.weight >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'
-                      }
-                    >
-                      {fi.absImportancePct.toFixed(0)}%
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Block 3: Historical Analog Trajectories */}
-      <div className="border border-[#1E222A] rounded-[5px] bg-[#0D0F12] overflow-hidden flex flex-col">
-        <div className="px-4 py-2.5 border-b border-[#1E222A] bg-[#0E1013] flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[12.5px] font-medium text-[#ECEEF2]">
-            Nearest Historical Microstructure Analogs (60-Day KNN)
-          </span>
-          <div className="flex items-center gap-3 font-mono text-[11px]">
-            <span className="text-[#4ADE80]">{analogMatches.upCount} Up</span>
-            <span className="text-[#F87171]">{analogMatches.downCount} Down</span>
-            <span className="text-[#7D8592]">
-              Mean 70m forward:{' '}
+            <span className="text-[var(--text-muted)]">·</span>
+            <span className="text-[var(--text-secondary)]">
+              Avg Move{' '}
               <strong
                 className={
                   analogMatches.avgForwardReturnPct >= 0
-                    ? 'text-[#4ADE80]'
-                    : 'text-[#F87171]'
+                    ? 'text-[var(--up-text)]'
+                    : 'text-[var(--down-text)]'
                 }
               >
                 {analogMatches.avgForwardReturnPct >= 0 ? '+' : ''}
@@ -612,19 +539,24 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 divide-x divide-y xl:divide-y-0 divide-[#1E222A] font-mono">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 font-mono">
           {analogMatches.topMatches.map((m, idx) => (
-            <div key={idx} className="p-3 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between text-[10.5px]">
-                <span className="text-[#D0D5DD] font-medium">{m.similarityPct}% sim</span>
+            <div
+              key={idx}
+              className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-3 flex flex-col gap-2"
+            >
+              <div className="flex items-center justify-between text-[11.5px]">
+                <span className="font-sans font-semibold text-[var(--text-primary)]">
+                  {m.similarityPct}% match
+                </span>
                 <span
-                  className={
+                  className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
                     m.outcome === 'UP'
-                      ? 'text-[#4ADE80] font-medium'
+                      ? 'qp-pill-up'
                       : m.outcome === 'DOWN'
-                      ? 'text-[#F87171] font-medium'
-                      : 'text-[#949BA6]'
-                  }
+                      ? 'qp-pill-down'
+                      : 'qp-pill-neutral'
+                  }`}
                 >
                   {m.forwardReturnPct >= 0 ? '+' : ''}
                   {m.forwardReturnPct.toFixed(2)}%
@@ -637,7 +569,7 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
                 outcome={m.outcome}
               />
 
-              <div className="text-[10px] text-[#5F6672] truncate">
+              <div className="text-[10.5px] text-[var(--text-muted)] truncate">
                 {formatDateTimeET(m.timestamp)} ET
               </div>
             </div>
@@ -645,43 +577,189 @@ export const MLPatternLab: React.FC<MLPatternLabProps> = ({ mlReport, symbol }) 
         </div>
       </div>
 
-      {/* Block 4: Out-of-Sample Validated Decision Rules */}
-      {discoveredRules.length > 0 ? (
-        <div className="border border-[#1E222A] rounded-[5px] bg-[#0D0F12] overflow-hidden">
-          <div className="px-4 py-2 border-b border-[#1E222A] bg-[#0E1013] text-[12px] font-medium text-[#ECEEF2]">
-            Out-of-Sample Validated Tree Partitions
+      {/* Block 3: Stock-Specific Walk-Forward Validation + Market Phase Probabilities */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-7 qp-subcard p-4 sm:p-5 flex flex-col justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[14.5px] font-bold text-[var(--text-primary)]">
+                {symbol} Out-of-Sample Walk-Forward Test
+              </h3>
+              <p className="text-[12px] text-[var(--text-muted)]">
+                Tests how the model performed on {mlReport.oosTestSamples.toLocaleString()} unseen bars of {symbol} after 2 bps trading costs
+              </p>
+            </div>
+            <div className="flex items-center gap-3 font-mono text-[12px]">
+              <span className="text-[var(--up-text)] font-semibold">
+                AI Strategy {oosMetrics.oosTotalReturnPct >= 0 ? '+' : ''}
+                {oosMetrics.oosTotalReturnPct.toFixed(2)}%
+              </span>
+              <span className="text-[var(--text-muted)]">
+                Buy &amp; Hold {oosMetrics.buyHoldReturnPct >= 0 ? '+' : ''}
+                {oosMetrics.buyHoldReturnPct.toFixed(2)}%
+              </span>
+            </div>
           </div>
-          <div className="divide-y divide-[#181B22] font-mono text-[11.5px]">
+
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 font-mono text-xs">
+            {[
+              ['ROC AUC', oosMetrics.rocAuc.toFixed(3)],
+              ['High-Conv Acc', `${oosMetrics.highConvictionAccuracyPct.toFixed(1)}%`],
+              ['Win Rate', `${oosMetrics.oosWinRatePct.toFixed(1)}%`],
+              ['Profit Factor', `${oosMetrics.oosProfitFactor.toFixed(2)}x`],
+              ['Sharpe', oosMetrics.oosSharpe.toFixed(2)],
+              ['Brier Error', oosMetrics.brierScore.toFixed(4)],
+            ].map(([lbl, val]) => (
+              <div
+                key={lbl}
+                className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg p-2.5"
+              >
+                <div className="text-[10.5px] font-sans text-[var(--text-muted)]">{lbl}</div>
+                <div className="font-bold text-[var(--text-primary)] mt-0.5">{val}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="w-full h-[140px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-2.5">
+            {equitySvg ? (
+              <svg viewBox="0 0 540 135" className="w-full h-full" preserveAspectRatio="none">
+                <line
+                  x1="0"
+                  y1={equitySvg.baseY}
+                  x2="540"
+                  y2={equitySvg.baseY}
+                  stroke="var(--border-strong)"
+                  strokeDasharray="3 3"
+                />
+                <path
+                  d={equitySvg.bhLine}
+                  fill="none"
+                  stroke="var(--text-muted)"
+                  strokeWidth="1.4"
+                  strokeDasharray="4 3"
+                />
+                <path
+                  d={equitySvg.stratLine}
+                  fill="none"
+                  stroke={
+                    oosMetrics.oosTotalReturnPct >= 0
+                      ? 'var(--up)'
+                      : 'var(--accent)'
+                  }
+                  strokeWidth="2.2"
+                />
+              </svg>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 qp-subcard p-4 sm:p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[14.5px] font-bold text-[var(--text-primary)]">
+                Hidden Market Phase (Markov Model)
+              </h3>
+              <p className="text-[12px] text-[var(--text-muted)]">
+                Detects whether big players are accumulating, flat, or distributing
+              </p>
+            </div>
+            <span className="font-mono text-[11.5px] text-[var(--text-secondary)]">
+              Stability {(hmm.persistenceScore * 100).toFixed(0)}%
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 font-mono">
+            {hmm.states.map((st) => {
+              const isCur = st.label === hmm.currentState;
+              const cleanName =
+                st.label === 'BULL_ACCUMULATION'
+                  ? 'Accumulation'
+                  : st.label === 'BEAR_DISTRIBUTION'
+                  ? 'Distribution'
+                  : 'Equilibrium';
+              return (
+                <div
+                  key={st.id}
+                  className={`p-3 rounded-xl border ${
+                    isCur
+                      ? 'bg-[var(--bg-selected)] border-[var(--accent-border)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                  }`}
+                >
+                  <div className="font-sans text-[11px] font-medium text-[var(--text-secondary)]">
+                    {cleanName}
+                  </div>
+                  <div className="text-[18px] font-bold text-[var(--text-primary)] mt-0.5">
+                    {(st.probability * 100).toFixed(1)}%
+                  </div>
+                  <div className="text-[10.5px] text-[var(--text-muted)] mt-1 flex flex-col">
+                    <span className="whitespace-nowrap">
+                      Avg {st.meanReturnBps >= 0 ? '+' : ''}
+                      {st.meanReturnBps}bp
+                    </span>
+                    <span className="whitespace-nowrap">Vol {st.volatilityBps}bp</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-3">
+            <div className="text-[11.5px] font-semibold text-[var(--text-secondary)] mb-2">
+              Top AI Drivers for {symbol} Right Now
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[12px]">
+              {featureImportance.slice(0, 6).map((fi) => (
+                <div
+                  key={fi.feature}
+                  className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1"
+                >
+                  <span className="text-[var(--text-secondary)] truncate pr-2">
+                    {fi.label}
+                  </span>
+                  <span
+                    className={`font-mono font-semibold ${
+                      fi.weight >= 0
+                        ? 'text-[var(--up-text)]'
+                        : 'text-[var(--down-text)]'
+                    }`}
+                  >
+                    {fi.absImportancePct.toFixed(0)}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Block 4: Validated Historical Rules (if discovered) */}
+      {discoveredRules.length > 0 ? (
+        <div className="qp-subcard p-4 sm:p-5 flex flex-col gap-2.5">
+          <h3 className="text-[14px] font-bold text-[var(--text-primary)]">
+            High-Probability Patterns Found on {symbol}
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {discoveredRules.map((r, i) => (
               <div
                 key={i}
-                className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className={`px-1.5 py-0.5 rounded-[3px] text-[10px] font-medium ${
-                      r.direction === 'LONG'
-                        ? 'bg-[#13261B] text-[#4ADE80]'
-                        : 'bg-[#291417] text-[#F87171]'
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                      r.direction === 'LONG' ? 'qp-pill-up' : 'qp-pill-down'
                     }`}
                   >
-                    {r.direction}
+                    {r.direction === 'LONG' ? 'Bullish' : 'Bearish'}
                   </span>
-                  <span className="font-sans text-[12px] text-[#D0D5DD]">{r.condition}</span>
-                </div>
-                <div className="flex items-center gap-4 text-[11px] text-[#7D8592] shrink-0">
-                  <span>
-                    Hit rate <strong className="text-[#ECEEF2]">{r.oosHitRatePct}%</strong> ({r.samples} obs)
-                  </span>
-                  <span
-                    className={
-                      r.avgReturnPct >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'
-                    }
-                  >
-                    {r.avgReturnPct >= 0 ? '+' : ''}
-                    {r.avgReturnPct.toFixed(2)}%
+                  <span className="text-[12.5px] text-[var(--text-primary)] truncate">
+                    {r.condition}
                   </span>
                 </div>
+                <span className="font-mono text-[11.5px] text-[var(--text-secondary)] shrink-0">
+                  <strong className="text-[var(--text-primary)]">{r.oosHitRatePct}%</strong> win ({r.samples}x)
+                </span>
               </div>
             ))}
           </div>

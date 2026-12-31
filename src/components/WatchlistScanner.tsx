@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, RefreshCw, X } from 'lucide-react';
 import { formatPrice } from '@/lib/format';
-import type { ScannerQuoteItem } from '@/lib/types';
+import type { ScannerQuoteItem, SignalVerdict } from '@/lib/types';
 
 interface WatchlistScannerProps {
   items: ScannerQuoteItem[];
@@ -15,7 +15,22 @@ interface WatchlistScannerProps {
   onRefresh: () => void;
 }
 
-type SortKey = 'conviction' | 'rvol' | 'change';
+type SortKey = 'conviction' | 'change' | 'rvol';
+
+function friendlyVerdictBadge(verdict: SignalVerdict) {
+  switch (verdict) {
+    case 'STRONG BUY':
+      return { text: 'Strong Buy', cls: 'qp-pill-up' };
+    case 'BUY':
+      return { text: 'Buy', cls: 'qp-pill-up' };
+    case 'STRONG SELL':
+      return { text: 'Strong Sell', cls: 'qp-pill-down' };
+    case 'SELL':
+      return { text: 'Sell', cls: 'qp-pill-down' };
+    default:
+      return { text: 'Hold', cls: 'qp-pill-neutral' };
+  }
+}
 
 export const WatchlistScanner: React.FC<WatchlistScannerProps> = ({
   items,
@@ -32,7 +47,13 @@ export const WatchlistScanner: React.FC<WatchlistScannerProps> = ({
   const sorted = useMemo(() => {
     const copy = [...items];
     if (sortBy === 'conviction') {
-      copy.sort((a, b) => Math.abs(b.compositeScore) - Math.abs(a.compositeScore));
+      // Actionable Buy/Sell signals float directly to the top, then sorted by score strength
+      copy.sort((a, b) => {
+        const aActive = a.verdict !== 'HOLD' ? 1 : 0;
+        const bActive = b.verdict !== 'HOLD' ? 1 : 0;
+        if (aActive !== bActive) return bActive - aActive;
+        return Math.abs(b.compositeScore) - Math.abs(a.compositeScore);
+      });
     } else if (sortBy === 'rvol') {
       copy.sort((a, b) => b.rvol - a.rvol);
     } else {
@@ -40,6 +61,15 @@ export const WatchlistScanner: React.FC<WatchlistScannerProps> = ({
     }
     return copy;
   }, [items, sortBy]);
+
+  const activeBuyCount = useMemo(
+    () => items.filter((i) => i.verdict.includes('BUY')).length,
+    [items]
+  );
+  const activeSellCount = useMemo(
+    () => items.filter((i) => i.verdict.includes('SELL')).length,
+    [items]
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,100 +80,110 @@ export const WatchlistScanner: React.FC<WatchlistScannerProps> = ({
   };
 
   return (
-    <aside className="qp-surface rounded-[6px] flex flex-col overflow-hidden h-full">
-      {/* Header */}
-      <div className="px-3 py-2.5 border-b border-[#1E222A] flex items-center justify-between gap-2 bg-[#0E1013]">
-        <div className="flex items-baseline gap-2">
-          <span className="text-[12.5px] font-semibold text-[#ECEEF2] tracking-[-0.01em]">
-            Watchlist
-          </span>
-          <span className="font-mono text-[11px] text-[#5F6672]">{items.length}</span>
+    <aside className="qp-card flex flex-col overflow-hidden h-full">
+      {/* Header & Live Opportunity Summary */}
+      <div className="p-4 border-b border-[var(--border-subtle)] flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[15px] font-bold text-[var(--text-primary)] tracking-[-0.01em]">
+              Watchlist
+            </h2>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
+              {items.length}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            title="Refresh live quotes & signals"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-40"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
 
-        <div className="flex items-center gap-1">
+        {/* Active Signals Quick Status */}
+        <div className="flex items-center gap-1.5 flex-wrap text-[11.5px]">
+          {activeBuyCount > 0 ? (
+            <span className="px-2 py-0.5 rounded-md qp-pill-up font-medium">
+              {activeBuyCount} Buy {activeBuyCount === 1 ? 'Setup' : 'Setups'}
+            </span>
+          ) : null}
+          {activeSellCount > 0 ? (
+            <span className="px-2 py-0.5 rounded-md qp-pill-down font-medium">
+              {activeSellCount} Sell {activeSellCount === 1 ? 'Setup' : 'Setups'}
+            </span>
+          ) : null}
+          {activeBuyCount === 0 && activeSellCount === 0 && items.length > 0 ? (
+            <span className="text-[var(--text-muted)] text-[12px]">
+              All watched tickers currently in Hold zone
+            </span>
+          ) : null}
+        </div>
+
+        {/* Add Symbol Input */}
+        <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
+          <input
+            type="text"
+            value={newTicker}
+            onChange={(e) => setNewTicker(e.target.value)}
+            placeholder="Add ticker (e.g. AMZN)..."
+            maxLength={12}
+            className="flex-1 min-w-0 h-8 bg-[var(--bg-inset)] border border-[var(--border-subtle)] focus:border-[var(--accent)] rounded-lg px-2.5 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none transition-colors"
+          />
+          <button
+            type="submit"
+            aria-label="Add symbol to watchlist"
+            className="h-8 px-2.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[12px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add</span>
+          </button>
+        </form>
+
+        {/* Friendly Sort Filter */}
+        <div className="grid grid-cols-3 gap-1 bg-[var(--bg-inset)] p-1 rounded-xl border border-[var(--border-subtle)] text-[11.5px]">
           {(
             [
-              ['conviction', 'Score'],
-              ['rvol', 'RVOL'],
-              ['change', 'Chg'],
+              ['conviction', 'Best Signal'],
+              ['change', 'Top Move'],
+              ['rvol', 'Volume'],
             ] as const
           ).map(([key, label]) => (
             <button
               key={key}
               type="button"
               onClick={() => setSortBy(key)}
-              className={`px-1.5 py-0.5 rounded-[3px] text-[10.5px] font-mono transition-colors cursor-pointer ${
+              className={`py-1 rounded-lg transition-all cursor-pointer text-center ${
                 sortBy === key
-                  ? 'bg-[#222630] text-[#ECEEF2] font-medium'
-                  : 'text-[#6D7582] hover:text-[#B5BCC7]'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
               {label}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            title="Refresh quotes"
-            className="p-1 ml-0.5 rounded-[3px] hover:bg-[#1C2028] text-[#6D7582] hover:text-[#ECEEF2] transition-colors cursor-pointer disabled:opacity-40"
-          >
-            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-          </button>
         </div>
       </div>
 
-      {/* Add Symbol Row */}
-      <form
-        onSubmit={handleSubmit}
-        className="px-2.5 py-1.5 border-b border-[#1E222A] flex items-center gap-1.5 bg-[#0D0F12]"
-      >
-        <input
-          type="text"
-          value={newTicker}
-          onChange={(e) => setNewTicker(e.target.value)}
-          placeholder="Add symbol..."
-          maxLength={12}
-          className="flex-1 min-w-0 bg-transparent px-1 py-0.5 text-[11.5px] font-mono text-[#ECEEF2] placeholder:text-[#555C68] focus:outline-none"
-        />
-        <button
-          type="submit"
-          aria-label="Add symbol to watchlist"
-          className="p-1 rounded-[3px] hover:bg-[#1F232C] text-[#7D8592] hover:text-[#ECEEF2] transition-colors cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-        </button>
-      </form>
-
-      {/* Column Headers */}
-      <div className="px-3 py-1.5 border-b border-[#1A1D24] bg-[#0E1013] grid grid-cols-12 text-[10px] font-mono uppercase tracking-[0.04em] text-[#5F6672]">
-        <span className="col-span-5">Symbol</span>
-        <span className="col-span-4 text-right">Last</span>
-        <span className="col-span-3 text-right">Score</span>
-      </div>
-
-      {/* Tabular Ticker Rows */}
-      <div className="flex-1 overflow-y-auto divide-y divide-[#181B22]">
+      {/* Spacious Stock Rows */}
+      <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-1">
         {loading && items.length === 0 ? (
-          <div className="p-3 flex flex-col gap-2">
-            {Array.from({ length: 8 }).map((_, i) => (
+          <div className="p-2 flex flex-col gap-2">
+            {Array.from({ length: 7 }).map((_, i) => (
               <div
                 key={i}
-                className="h-10 rounded-[4px] bg-[#161920] animate-pulse"
+                className="h-14 rounded-xl bg-[var(--bg-elevated)] animate-pulse"
               />
             ))}
           </div>
         ) : (
           sorted.map((item) => {
             const isSelected = item.symbol === activeSymbol;
-            const isBuy = item.verdict.includes('BUY');
-            const isSell = item.verdict.includes('SELL');
-            const shortVerdict =
-              item.verdict === 'STRONG BUY'
-                ? 'STR BUY'
-                : item.verdict === 'STRONG SELL'
-                ? 'STR SELL'
-                : item.verdict;
+            const badge = friendlyVerdictBadge(item.verdict);
+            const monogram = item.symbol.replace('-USD', '').slice(0, 2);
 
             return (
               <div
@@ -157,66 +197,65 @@ export const WatchlistScanner: React.FC<WatchlistScannerProps> = ({
                     onSelectSymbol(item.symbol);
                   }
                 }}
-                className={`group relative px-3 py-2 grid grid-cols-12 items-center gap-1 transition-colors cursor-pointer ${
+                className={`group relative px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 transition-all cursor-pointer border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                   isSelected
-                    ? 'bg-[#181C24] border-l-2 border-l-[#ECEEF2]'
-                    : 'hover:bg-[#15181F] border-l-2 border-l-transparent'
+                    ? 'bg-[var(--bg-selected)] border-[var(--accent-border)] shadow-sm'
+                    : 'bg-transparent border-transparent hover:bg-[var(--bg-hover)]'
                 }`}
               >
-                {/* Col 1: Symbol + Signal/RVOL */}
-                <div className="col-span-5 min-w-0 flex flex-col">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[12px] font-semibold text-[#F5F6F8] truncate">
-                      {item.symbol}
-                    </span>
+                {/* Left: Monogram + Ticker + Signal Pill */}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center font-mono text-[11px] font-semibold shrink-0 border ${
+                      item.verdict.includes('BUY')
+                        ? 'qp-pill-up'
+                        : item.verdict.includes('SELL')
+                        ? 'qp-pill-down'
+                        : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {monogram}
                   </div>
-                  <div className="flex items-center gap-1.5 font-mono text-[10px] mt-0.5">
+
+                  <div className="min-w-0 flex flex-col">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[13px] font-bold text-[var(--text-primary)] truncate">
+                        {item.symbol}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span
+                        className={`px-1.5 py-[1px] rounded text-[10.5px] font-semibold ${badge.cls}`}
+                      >
+                        {badge.text}
+                      </span>
+                      <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                        {item.compositeScore > 0
+                          ? `+${Math.round(item.compositeScore)}`
+                          : Math.round(item.compositeScore)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right: Price + % Change + Hover Remove */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="text-right font-mono flex flex-col">
+                    <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                      {formatPrice(item.price)}
+                    </span>
                     <span
-                      className={
-                        isBuy
-                          ? 'text-[#22C55E] font-medium'
-                          : isSell
-                          ? 'text-[#EF4444] font-medium'
-                          : 'text-[#6D7582]'
-                      }
+                      className={`text-[11px] font-medium mt-0.5 ${
+                        item.changePercent >= 0
+                          ? 'text-[var(--up-text)]'
+                          : 'text-[var(--down-text)]'
+                      }`}
                     >
-                      {shortVerdict}
+                      {item.changePercent >= 0 ? '+' : ''}
+                      {item.changePercent.toFixed(2)}%
                     </span>
-                    <span className="text-[#454B56]">·</span>
-                    <span className="text-[#6D7582]">{item.rvol.toFixed(1)}x</span>
                   </div>
-                </div>
 
-                {/* Col 2: Price + % Change */}
-                <div className="col-span-4 text-right font-mono flex flex-col">
-                  <span className="text-[12px] text-[#ECEEF2] font-medium">
-                    {formatPrice(item.price)}
-                  </span>
-                  <span
-                    className={`text-[10.5px] mt-0.5 ${
-                      item.changePercent >= 0 ? 'text-[#22C55E]' : 'text-[#EF4444]'
-                    }`}
-                  >
-                    {item.changePercent >= 0 ? '+' : ''}
-                    {item.changePercent.toFixed(2)}%
-                  </span>
-                </div>
-
-                {/* Col 3: Signed Composite Score + Hover Remove */}
-                <div className="col-span-3 flex items-center justify-end gap-1 font-mono">
-                  <span
-                    className={`text-[11.5px] font-medium ${
-                      item.compositeScore >= 22
-                        ? 'text-[#22C55E]'
-                        : item.compositeScore <= -22
-                        ? 'text-[#EF4444]'
-                        : 'text-[#949BA6]'
-                    }`}
-                  >
-                    {item.compositeScore > 0
-                      ? `+${Math.round(item.compositeScore)}`
-                      : Math.round(item.compositeScore)}
-                  </span>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -224,9 +263,10 @@ export const WatchlistScanner: React.FC<WatchlistScannerProps> = ({
                       onRemoveSymbol(item.symbol);
                     }}
                     title={`Remove ${item.symbol}`}
-                    className="opacity-0 group-hover:opacity-100 p-0.5 rounded-[3px] hover:bg-[#262B36] text-[#5F6672] hover:text-[#ECEEF2] transition-opacity cursor-pointer"
+                    aria-label={`Remove ${item.symbol} from watchlist`}
+                    className="opacity-0 group-hover:opacity-100 p-1 rounded-md hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-opacity cursor-pointer"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>

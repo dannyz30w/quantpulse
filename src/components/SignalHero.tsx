@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
+import { ArrowRight, ChevronDown, ChevronUp } from 'lucide-react';
 import { formatPrice, formatVolume } from '@/lib/format';
 import type { QuantAnalysisResult, SignalVerdict } from '@/lib/types';
 
@@ -9,49 +10,56 @@ interface SignalHeroProps {
   accountEquity: number;
   maxRiskPct: number;
   isReplayMode: boolean;
+  onOpenCalculator?: () => void;
+  onOpenForecast?: () => void;
 }
 
-function getVerdictStyle(verdict: SignalVerdict) {
+function getVerdictTheme(verdict: SignalVerdict) {
   switch (verdict) {
     case 'STRONG BUY':
       return {
-        accentBorder: 'border-l-[#22C55E]',
-        badgeBg: 'bg-[#13261B] text-[#4ADE80] border-[#214B32]',
-        cursorColor: '#22C55E',
-        label: 'STRONG BUY',
-        sub: 'High-conviction long',
+        headline: 'Strong Buy',
+        tagline: 'High-conviction bullish setup across price, volume & AI',
+        pillCls: 'qp-pill-up',
+        panelBg: 'bg-[var(--up-soft)] border-[var(--up-border)]',
+        cursorColor: 'var(--up)',
+        actionColor: 'text-[var(--up-text)]',
       };
     case 'BUY':
       return {
-        accentBorder: 'border-l-[#22C55E]',
-        badgeBg: 'bg-[#122219] text-[#4ADE80] border-[#1F422D]',
-        cursorColor: '#22C55E',
-        label: 'BUY',
-        sub: 'Long bias',
+        headline: 'Buy Signal',
+        tagline: 'Favorable upside edge — buyers are in control',
+        pillCls: 'qp-pill-up',
+        panelBg: 'bg-[var(--up-soft)] border-[var(--up-border)]',
+        cursorColor: 'var(--up)',
+        actionColor: 'text-[var(--up-text)]',
       };
     case 'STRONG SELL':
       return {
-        accentBorder: 'border-l-[#EF4444]',
-        badgeBg: 'bg-[#291417] text-[#F87171] border-[#522229]',
-        cursorColor: '#EF4444',
-        label: 'STRONG SELL',
-        sub: 'High-conviction short / exit',
+        headline: 'Strong Sell',
+        tagline: 'High-conviction downside pressure — avoid longs or consider short',
+        pillCls: 'qp-pill-down',
+        panelBg: 'bg-[var(--down-soft)] border-[var(--down-border)]',
+        cursorColor: 'var(--down)',
+        actionColor: 'text-[var(--down-text)]',
       };
     case 'SELL':
       return {
-        accentBorder: 'border-l-[#EF4444]',
-        badgeBg: 'bg-[#241316] text-[#F87171] border-[#472026]',
-        cursorColor: '#EF4444',
-        label: 'SELL',
-        sub: 'Short / reduce bias',
+        headline: 'Sell / Short Signal',
+        tagline: 'Sellers dominate momentum — take profit or look for short entry',
+        pillCls: 'qp-pill-down',
+        panelBg: 'bg-[var(--down-soft)] border-[var(--down-border)]',
+        cursorColor: 'var(--down)',
+        actionColor: 'text-[var(--down-text)]',
       };
     default:
       return {
-        accentBorder: 'border-l-[#5F6672]',
-        badgeBg: 'bg-[#1A1D24] text-[#D0D5DD] border-[#2C313D]',
-        cursorColor: '#EAB308',
-        label: 'HOLD',
-        sub: 'Neutral / wait for threshold',
+        headline: 'Hold / Wait',
+        tagline: 'Mixed signals right now — sitting in cash protects your capital',
+        pillCls: 'qp-pill-warn',
+        panelBg: 'bg-[var(--bg-inset)] border-[var(--border-strong)]',
+        cursorColor: 'var(--warn)',
+        actionColor: 'text-[var(--warn-text)]',
       };
   }
 }
@@ -61,28 +69,42 @@ export const SignalHero: React.FC<SignalHeroProps> = ({
   accountEquity,
   maxRiskPct,
   isReplayMode,
+  onOpenCalculator,
+  onOpenForecast,
 }) => {
+  const [showRawNote, setShowRawNote] = useState(false);
+
   const { meta, verdict, compositeScore, confidence, regime, tradePlan, thesis, warnings } =
     analysis;
-  const style = getVerdictStyle(verdict);
+  const theme = getVerdictTheme(verdict);
 
   const riskDollars = accountEquity * (maxRiskPct / 100);
-  const sharesByRisk =
-    tradePlan.stopDistance > 0 ? Math.floor(riskDollars / tradePlan.stopDistance) : 0;
+  const isFractionalAsset =
+    meta.symbol.includes('-') || meta.sessionState === 'CRYPTO_24_7' || tradePlan.entryPrice >= 1500;
+  const rawSharesByRisk =
+    tradePlan.stopDistance > 0 ? riskDollars / tradePlan.stopDistance : 0;
   const maxNotional = accountEquity * (tradePlan.recommendedAllocationPct / 100);
-  const sharesByCap =
-    tradePlan.entryPrice > 0 ? Math.floor(maxNotional / tradePlan.entryPrice) : 0;
-  const suggestedShares =
-    tradePlan.direction === 'FLAT' ? 0 : Math.max(0, Math.min(sharesByRisk, sharesByCap));
+  const rawSharesByCap =
+    tradePlan.entryPrice > 0 ? maxNotional / tradePlan.entryPrice : 0;
+  const rawSuggested =
+    tradePlan.direction === 'FLAT'
+      ? 0
+      : Math.max(0, Math.min(rawSharesByRisk, rawSharesByCap));
+  const suggestedUnitsLabel =
+    tradePlan.direction === 'FLAT'
+      ? '0 (Wait)'
+      : isFractionalAsset
+      ? `${rawSuggested >= 10 ? rawSuggested.toFixed(2) : rawSuggested.toFixed(3)} units`
+      : `${Math.floor(rawSuggested).toLocaleString()} sh`;
 
   const sessionText = isReplayMode
-    ? 'Historical Replay'
+    ? 'Practice Replay'
     : meta.sessionState === 'REGULAR'
-    ? 'Regular Session'
+    ? 'Market Open'
     : meta.sessionState === 'CRYPTO_24_7'
-    ? '24/7 Continuous'
+    ? '24/7 Live Market'
     : meta.sessionState === 'AFTER_HOURS'
-    ? 'After Hours'
+    ? 'After-Hours'
     : meta.sessionState === 'PRE_MARKET'
     ? 'Pre-Market'
     : 'Market Closed';
@@ -91,270 +113,445 @@ export const SignalHero: React.FC<SignalHeroProps> = ({
     !isReplayMode &&
     (meta.sessionState === 'REGULAR' || meta.sessionState === 'CRYPTO_24_7');
 
-  // Map compositeScore [-100, +100] onto [0%, 100%] linear threshold scale
-  const scorePosPct = Math.max(1, Math.min(99, ((compositeScore + 100) / 200) * 100));
-  const mh = analysis.mlReport?.multiHorizonMoE;
+  // Map compositeScore [-100, +100] onto [0%, 100%] spectrum
+  const scorePosPct = Math.max(2, Math.min(98, ((compositeScore + 100) / 200) * 100));
 
-  const tierText = mh
-    ? mh.convictionTier === 'A+_SNIPER'
-      ? 'A+ Sniper'
-      : mh.convictionTier === 'STRONG_SIGNAL'
-      ? 'Strong'
-      : mh.metaLabelerPass
-      ? 'Active'
-      : 'Filtered (Hold)'
-    : '—';
+  // Today's range position [0%, 100%]
+  const daySpan = Math.max(0.0001, meta.dayHigh - meta.dayLow);
+  const rangePosPct = Math.max(
+    0,
+    Math.min(100, ((meta.currentPrice - meta.dayLow) / daySpan) * 100)
+  );
+
+  const mh = analysis.mlReport?.multiHorizonMoE;
+  const lastVwap =
+    analysis.overlays.vwap[analysis.overlays.vwap.length - 1]?.value ?? meta.currentPrice;
+  const aboveVwap = meta.currentPrice >= lastVwap;
+
+  // Friendly distance-to-trigger hint
+  const distanceHint =
+    compositeScore >= 55
+      ? 'Deep inside the Strong Buy zone (+55 threshold cleared)'
+      : compositeScore >= 22
+      ? `Active Buy zone (+${(55 - compositeScore).toFixed(0)} pts more for Strong Buy)`
+      : compositeScore <= -55
+      ? 'Deep inside the Strong Sell zone (-55 threshold cleared)'
+      : compositeScore <= -22
+      ? `Active Sell zone (${(-55 - compositeScore).toFixed(0)} pts more for Strong Sell)`
+      : compositeScore >= 0
+      ? `Leaning slightly bullish — needs +${(22 - compositeScore).toFixed(1)} more pts to trigger a Buy (+22)`
+      : `Leaning slightly bearish — needs ${(compositeScore + 22).toFixed(1)} more pts down to trigger a Sell (-22)`;
+
+  // Plain-English 3-point summary for everyday users
+  const friendlyMarketType =
+    regime.regime === 'TRENDING'
+      ? 'smoothly trending (momentum tends to follow through)'
+      : regime.regime === 'MEAN_REVERTING'
+      ? 'choppy & range-bound (sharp moves tend to bounce back rather than run)'
+      : 'mixed without a strong trend yet';
+
+  const friendlyVolumeText =
+    regime.rvol >= 1.35
+      ? `Trading volume is ${regime.rvol.toFixed(1)}x higher than usual for this time of day.`
+      : regime.rvol <= 0.75
+      ? `Trading volume is quieter than usual (${regime.rvol.toFixed(1)}x normal), so breakouts can fade.`
+      : `Trading volume is right around normal levels (${regime.rvol.toFixed(1)}x usual).`;
+
+  const friendlyAiBullet = mh
+    ? `Our 6-timeframe AI (trained on 9.45M historical bars) estimates a ${mh.fusedProbUp.toFixed(
+        1
+      )}% chance of upward movement (${mh.horizonAgreeCount ?? 0} of ${
+        mh.totalHorizons ?? 6
+      } timeframes agree${
+        mh.metaLabelerPass && mh.expectedTierAccuracyPct
+          ? ` · matches our ${mh.expectedTierAccuracyPct.toFixed(1)}% historical win-rate tier`
+          : ' · currently filtered as a no-trade wait zone'
+      }).`
+    : 'Multi-timeframe AI forecast is calibrating on live intraday bars.';
+
+  const friendlyNextStep =
+    verdict === 'HOLD'
+      ? aboveVwap
+        ? `Price is holding above today's average (${formatPrice(
+            lastVwap,
+            meta.currency
+          )}), so wait for stronger buyer follow-through to push Signal Strength past +22 before entering.`
+        : `Wait patiently until ${meta.symbol} either reclaims today's institutional average (${formatPrice(
+            lastVwap,
+            meta.currency
+          )}) with strong buying or tests key support near ${formatPrice(
+            analysis.volumeProfile.val,
+            meta.currency
+          )}.`
+      : verdict.includes('BUY')
+      ? `Consider entering near ${formatPrice(
+          tradePlan.optimalLimitEntry,
+          meta.currency
+        )}, set your safety stop-loss at ${formatPrice(
+          tradePlan.stopLoss,
+          meta.currency
+        )}, and aim to lock in gains near ${formatPrice(
+          tradePlan.takeProfit1,
+          meta.currency
+        )}–${formatPrice(tradePlan.takeProfit2, meta.currency)}.`
+      : `Avoid buying dips right now. For active short traders, watch entries near ${formatPrice(
+          tradePlan.optimalLimitEntry,
+          meta.currency
+        )} with a strict stop above ${formatPrice(
+          tradePlan.stopLoss,
+          meta.currency
+        )} and target ${formatPrice(tradePlan.takeProfit1, meta.currency)}.`;
+
+  const tp1Pct =
+    tradePlan.entryPrice > 0
+      ? Math.abs(((tradePlan.takeProfit1 - tradePlan.entryPrice) / tradePlan.entryPrice) * 100)
+      : 0;
+  const tp2Pct =
+    tradePlan.entryPrice > 0
+      ? Math.abs(((tradePlan.takeProfit2 - tradePlan.entryPrice) / tradePlan.entryPrice) * 100)
+      : 0;
 
   return (
-    <section className="qp-surface rounded-[6px] overflow-hidden flex flex-col">
-      {/* Top Row: Instrument Quote & Decision Ruler */}
-      <div className="p-4 sm:p-5 grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
-        {/* Left: Instrument Identity & Tabular Price */}
-        <div className="xl:col-span-6 flex flex-col gap-2">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-[#F5F6F8]">
-              {meta.symbol}
-            </h1>
-            <span className="text-[13px] text-[#949BA6] truncate max-w-[260px]">
-              {meta.name}
-            </span>
-            <span className="text-[#2C313C]">·</span>
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#7D8592]">
+    <section className="qp-card overflow-hidden flex flex-col">
+      {/* Top Split: Stock Price Snapshot + Unmistakable Human Verdict Card */}
+      <div className="p-5 sm:p-6 grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+        {/* Left: Stock Identity, Big Readable Price & Today's Range */}
+        <div className="xl:col-span-6 flex flex-col justify-between gap-4">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] flex items-center justify-center font-mono text-[15px] font-bold text-[var(--text-primary)] shrink-0">
+                  {meta.symbol.replace('-USD', '').slice(0, 3)}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h1 className="text-2xl font-extrabold tracking-[-0.02em] text-[var(--text-primary)]">
+                      {meta.symbol}
+                    </h1>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11.5px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] inline-flex items-center gap-1.5">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isReplayMode
+                            ? 'bg-[var(--warn)]'
+                            : isLiveSession
+                            ? 'bg-[var(--up)]'
+                            : 'bg-[var(--text-muted)]'
+                        }`}
+                      />
+                      {sessionText}
+                    </span>
+                  </div>
+                  <p className="text-[13.5px] text-[var(--text-secondary)] truncate max-w-[320px]">
+                    {meta.name} · <span className="text-[var(--text-muted)]">{meta.exchange}</span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Big Tabular Price + Daily Change Pill */}
+            <div className="flex items-baseline gap-3.5 flex-wrap pt-1">
+              <span className="font-mono text-[38px] sm:text-[42px] leading-none font-bold tracking-[-0.03em] text-[var(--text-primary)]">
+                {formatPrice(meta.currentPrice, meta.currency)}
+              </span>
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isReplayMode
-                    ? 'bg-[#EAB308]'
-                    : isLiveSession
-                    ? 'bg-[#22C55E]'
-                    : 'bg-[#5F6672]'
-                }`}
-              />
-              {meta.exchange} · {sessionText}
-            </span>
-          </div>
-
-          <div className="flex items-baseline gap-3 flex-wrap">
-            <span className="font-mono text-[32px] leading-none font-semibold tracking-[-0.03em] text-[#F5F6F8]">
-              {formatPrice(meta.currentPrice, meta.currency)}
-            </span>
-            <span
-              className={`font-mono text-[14px] font-medium ${
-                meta.change >= 0 ? 'text-[#22C55E]' : 'text-[#EF4444]'
-              }`}
-            >
-              {meta.change >= 0 ? '▲ +' : '▼ '}
-              {meta.change.toFixed(2)} ({meta.changePercent >= 0 ? '+' : ''}
-              {meta.changePercent.toFixed(2)}%)
-            </span>
-          </div>
-
-          <div className="flex items-center gap-4 flex-wrap text-[11.5px] font-mono text-[#7D8592] pt-0.5">
-            <span>
-              High <strong className="text-[#D0D5DD] font-medium">{formatPrice(meta.dayHigh)}</strong>
-            </span>
-            <span>
-              Low <strong className="text-[#D0D5DD] font-medium">{formatPrice(meta.dayLow)}</strong>
-            </span>
-            <span>
-              Volume <strong className="text-[#D0D5DD] font-medium">{formatVolume(meta.dayVolume)}</strong>
-            </span>
-            <span>
-              RVOL{' '}
-              <strong
-                className={`font-medium ${
-                  regime.rvol >= 1.25
-                    ? 'text-[#ECEEF2]'
-                    : regime.rvol < 0.75
-                    ? 'text-[#EAB308]'
-                    : 'text-[#D0D5DD]'
+                className={`px-3 py-1 rounded-xl font-mono text-[14px] font-semibold ${
+                  meta.change >= 0 ? 'qp-pill-up' : 'qp-pill-down'
                 }`}
               >
-                {regime.rvol.toFixed(2)}x
-              </strong>
-            </span>
-            <span>
-              Regime{' '}
-              <strong className="text-[#D0D5DD] font-medium">
-                {regime.regime === 'TRENDING'
-                  ? 'Trending'
-                  : regime.regime === 'MEAN_REVERTING'
-                  ? 'Mean-Reverting'
-                  : 'Random Walk'}{' '}
-                (H {regime.hurstExponent.toFixed(2)})
-              </strong>
-            </span>
+                {meta.change >= 0 ? '+' : ''}
+                {meta.change.toFixed(2)} ({meta.changePercent >= 0 ? '+' : ''}
+                {meta.changePercent.toFixed(2)}%) today
+              </span>
+            </div>
+          </div>
+
+          {/* Visual Today's Price Range + Volume Activity */}
+          <div className="qp-subcard p-3.5 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between text-[12px] font-mono">
+              <span className="text-[var(--text-muted)]">
+                Day Low{' '}
+                <strong className="text-[var(--text-primary)] font-semibold">
+                  {formatPrice(meta.dayLow, meta.currency)}
+                </strong>
+              </span>
+              <span className="font-sans text-[11.5px] text-[var(--text-secondary)] font-medium">
+                Today&apos;s Range
+              </span>
+              <span className="text-[var(--text-muted)]">
+                Day High{' '}
+                <strong className="text-[var(--text-primary)] font-semibold">
+                  {formatPrice(meta.dayHigh, meta.currency)}
+                </strong>
+              </span>
+            </div>
+
+            <div className="relative h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[var(--accent)] opacity-45"
+                style={{ width: `${rangePosPct}%` }}
+              />
+              <div
+                className="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[var(--text-primary)] border-2 border-[var(--accent)] shadow"
+                style={{ left: `calc(${rangePosPct}% - 6px)` }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between flex-wrap gap-2 text-[12px] text-[var(--text-secondary)] pt-0.5">
+              <span>
+                Volume:{' '}
+                <strong className="font-mono text-[var(--text-primary)] font-semibold">
+                  {formatVolume(meta.dayVolume)}
+                </strong>{' '}
+                <span className="text-[var(--text-muted)]">
+                  ({regime.rvol.toFixed(1)}x normal pace)
+                </span>
+              </span>
+              <span>
+                Market Mood:{' '}
+                <strong className="text-[var(--text-primary)] font-semibold">
+                  {regime.regime === 'TRENDING'
+                    ? 'Smooth Trend'
+                    : regime.regime === 'MEAN_REVERTING'
+                    ? 'Choppy / Range-Bound'
+                    : 'Balanced'}
+                </strong>
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Right: Structured Decision Callout & Linear Threshold Scale */}
+        {/* Right: Friendly Verdict Callout & Visual Buy/Sell Meter */}
         <div
-          className={`xl:col-span-6 bg-[#0D0F12] border border-[#1E222A] border-l-[3px] ${style.accentBorder} rounded-[5px] p-3.5 sm:p-4 flex flex-col gap-3`}
+          className={`xl:col-span-6 rounded-2xl border p-5 flex flex-col justify-between gap-4 ${theme.panelBg}`}
         >
-          <div className="flex items-start justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2.5">
-              <span
-                className={`px-2.5 py-1 rounded-[4px] border font-mono text-[13px] font-semibold tracking-[0.02em] ${style.badgeBg}`}
-              >
-                {style.label}
-              </span>
-              <div className="flex flex-col">
-                <span className="text-[12.5px] font-medium text-[#ECEEF2]">{style.sub}</span>
-                <span className="text-[11px] font-mono text-[#7D8592]">
-                  Confidence {confidence}% · VPIN {(regime.vpin * 100).toFixed(0)}%
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col gap-1.5 min-w-0">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span
+                  className={`px-3 py-1 rounded-lg text-[12px] font-bold uppercase tracking-[0.04em] ${theme.pillCls}`}
+                >
+                  {verdict}
+                </span>
+                <span className="text-[12.5px] font-medium text-[var(--text-secondary)]">
+                  Signal Confidence: <strong className="text-[var(--text-primary)]">{confidence}%</strong>
                 </span>
               </div>
+              <h2 className={`text-[24px] sm:text-[26px] font-extrabold tracking-[-0.02em] ${theme.actionColor}`}>
+                {theme.headline}
+              </h2>
+              <p className="text-[13.5px] text-[var(--text-secondary)] leading-snug">
+                {theme.tagline}
+              </p>
             </div>
 
-            <div className="text-right font-mono">
-              <div className="text-[10px] uppercase tracking-[0.06em] text-[#5F6672]">
-                Composite Score
+            <div className="text-left sm:text-right bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2 shrink-0">
+              <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                Signal Strength
               </div>
-              <div className="text-[18px] font-semibold text-[#F5F6F8]">
+              <div className="font-mono text-[22px] font-bold text-[var(--text-primary)]">
                 {compositeScore > 0 ? `+${compositeScore.toFixed(1)}` : compositeScore.toFixed(1)}
-                <span className="text-[11px] text-[#5F6672] font-normal"> / 100</span>
+                <span className="text-[12px] text-[var(--text-muted)] font-normal"> / 100</span>
               </div>
             </div>
           </div>
 
-          {/* Horizontal Linear Decision Threshold Ruler (-100 to +100) */}
-          <div className="flex flex-col gap-1.5">
-            <div className="relative h-2 bg-[#171A21] rounded-[2px] border border-[#232731]">
-              {/* Sell / Buy active zones */}
+          {/* Visual Sell <-> Wait <-> Buy Spectrum Meter */}
+          <div className="flex flex-col gap-2 bg-[var(--bg-surface)]/85 border border-[var(--border-subtle)] rounded-xl p-3.5">
+            <div className="flex items-center justify-between text-[11.5px] font-semibold">
+              <span className="text-[var(--down-text)]">Sell Zone (-22)</span>
+              <span className="text-[var(--text-muted)]">Wait / Hold Zone</span>
+              <span className="text-[var(--up-text)]">Buy Zone (+22)</span>
+            </div>
+
+            <div className="relative h-3 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] overflow-visible">
+              {/* Bearish zone (-100 to -22 => 0% to 39%) */}
               <div
-                className="absolute inset-y-0 left-0 bg-[#EF4444]/15"
+                className="absolute inset-y-0 left-0 rounded-l-full bg-[var(--down)]/25"
                 style={{ width: '39%' }}
               />
+              {/* Bullish zone (+22 to +100 => 61% to 100%) */}
               <div
-                className="absolute inset-y-0 right-0 bg-[#22C55E]/15"
+                className="absolute inset-y-0 right-0 rounded-r-full bg-[var(--up)]/25"
                 style={{ width: '39%' }}
               />
-              {/* Threshold ticks: -55 (22.5%), -22 (39%), 0 (50%), +22 (61%), +55 (77.5%) */}
+              {/* Zone divider ticks */}
               {[22.5, 39, 50, 61, 77.5].map((pos) => (
                 <div
                   key={pos}
-                  className="absolute top-0 bottom-0 w-px bg-[#343A47]"
+                  className="absolute top-0 bottom-0 w-px bg-[var(--border-strong)]"
                   style={{ left: `${pos}%` }}
                 />
               ))}
-              {/* Live Score Marker */}
+              {/* Elevated Circular Marker Puck */}
               <div
-                className="absolute -top-1 -bottom-1 w-[3px] rounded-[1px]"
+                className="absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full border-2 border-white shadow-md transition-all duration-300"
                 style={{
-                  left: `calc(${scorePosPct}% - 1.5px)`,
-                  backgroundColor: style.cursorColor,
+                  left: `calc(${scorePosPct}% - 8px)`,
+                  backgroundColor: theme.cursorColor,
                 }}
               />
             </div>
 
-            <div className="flex justify-between font-mono text-[10px] text-[#5F6672]">
-              <span>-55 Str Sell</span>
-              <span>-22 Sell</span>
-              <span>0 Flat</span>
-              <span>+22 Buy</span>
-              <span>+55 Str Buy</span>
+            <div className="text-[12px] text-[var(--text-secondary)]">
+              {distanceHint}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Flush 5-Cell Execution & Multi-Horizon Ledger */}
-      <div className="border-t border-[#1E222A] bg-[#0E1013] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[#1E222A] font-mono">
-        <div className="px-4 py-2.5 flex flex-col gap-0.5">
-          <span className="text-[10px] uppercase tracking-[0.05em] text-[#5F6672] font-sans font-medium">
-            {tradePlan.direction === 'FLAT' ? 'Reference Price' : `${tradePlan.direction} Entry`}
+      {/* Middle Row: 4 Friendly, Easy-to-Read Trade Plan Cards */}
+      <div className="px-5 sm:px-6 pb-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="qp-subcard p-4 flex flex-col justify-between gap-1">
+          <span className="text-[12px] font-medium text-[var(--text-muted)]">
+            {tradePlan.direction === 'FLAT'
+              ? 'Reference Price (Waiting)'
+              : `Suggested ${tradePlan.direction === 'LONG' ? 'Buy' : 'Short'} Entry`}
           </span>
-          <span className="text-[13.5px] font-semibold text-[#F5F6F8]">
+          <span className="font-mono text-[20px] font-bold text-[var(--text-primary)]">
             {formatPrice(tradePlan.entryPrice, meta.currency)}
           </span>
-          <span className="text-[11px] text-[#7D8592]">
-            Limit {formatPrice(tradePlan.optimalLimitEntry, meta.currency)}
+          <span className="text-[12px] text-[var(--text-secondary)]">
+            Ideal limit order near{' '}
+            <strong className="font-mono font-medium text-[var(--text-primary)]">
+              {formatPrice(tradePlan.optimalLimitEntry, meta.currency)}
+            </strong>
           </span>
         </div>
 
-        <div className="px-4 py-2.5 flex flex-col gap-0.5">
-          <span className="text-[10px] uppercase tracking-[0.05em] text-[#5F6672] font-sans font-medium">
-            ATR Stop Loss
+        <div className="qp-subcard p-4 flex flex-col justify-between gap-1">
+          <span className="text-[12px] font-medium text-[var(--text-muted)]">
+            Profit Target Range
           </span>
-          <span className="text-[13.5px] font-semibold text-[#F87171]">
-            {formatPrice(tradePlan.stopLoss, meta.currency)}
-          </span>
-          <span className="text-[11px] text-[#7D8592]">
-            -{tradePlan.stopDistancePct.toFixed(2)}% · {tradePlan.timeStopBars}b time limit
-          </span>
-        </div>
-
-        <div className="px-4 py-2.5 flex flex-col gap-0.5">
-          <span className="text-[10px] uppercase tracking-[0.05em] text-[#5F6672] font-sans font-medium">
-            Targets (1.5R / 2.5R)
-          </span>
-          <span className="text-[13.5px] font-semibold text-[#4ADE80]">
-            {formatPrice(tradePlan.takeProfit1, meta.currency)}
-            <span className="text-[#4E5562] font-normal"> / </span>
+          <span className="font-mono text-[20px] font-bold text-[var(--up-text)]">
+            {formatPrice(tradePlan.takeProfit1, meta.currency)} –{' '}
             {formatPrice(tradePlan.takeProfit2, meta.currency)}
           </span>
-          <span className="text-[11px] text-[#7D8592]">
-            Runner {formatPrice(tradePlan.takeProfit3, meta.currency)}
+          <span className="text-[12px] text-[var(--text-secondary)]">
+            +{tp1Pct.toFixed(2)}% to +{tp2Pct.toFixed(2)}% goal (1.5x–2.5x reward)
           </span>
         </div>
 
-        <div className="px-4 py-2.5 flex flex-col gap-0.5">
-          <span className="text-[10px] uppercase tracking-[0.05em] text-[#5F6672] font-sans font-medium">
-            Position Size
+        <div className="qp-subcard p-4 flex flex-col justify-between gap-1">
+          <span className="text-[12px] font-medium text-[var(--text-muted)]">
+            Stop-Loss (Safety Net)
           </span>
-          <span className="text-[13.5px] font-semibold text-[#F5F6F8]">
-            {tradePlan.direction === 'FLAT'
-              ? '0 sh (Flat)'
-              : `${suggestedShares.toLocaleString()} sh`}
+          <span className="font-mono text-[20px] font-bold text-[var(--down-text)]">
+            {formatPrice(tradePlan.stopLoss, meta.currency)}
           </span>
-          <span className="text-[11px] text-[#7D8592]">
-            {tradePlan.recommendedAllocationPct}% cap · ½-Kelly {tradePlan.halfKellyPct}%
+          <span className="text-[12px] text-[var(--text-secondary)]">
+            Exit if -{tradePlan.stopDistancePct.toFixed(2)}% against you
           </span>
         </div>
 
-        <div className="px-4 py-2.5 flex flex-col gap-0.5 col-span-2 sm:col-span-1">
-          <span className="text-[10px] uppercase tracking-[0.05em] text-[#5F6672] font-sans font-medium">
-            6-Horizon Ensemble
-          </span>
+        <div className="qp-subcard p-4 flex flex-col justify-between gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-[var(--text-muted)]">
+              AI Upside Odds & Size
+            </span>
+            {onOpenForecast ? (
+              <button
+                type="button"
+                onClick={onOpenForecast}
+                className="text-[11.5px] font-semibold text-[var(--accent)] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+              >
+                AI Details <ArrowRight className="w-3 h-3" />
+              </button>
+            ) : null}
+          </div>
           <span
-            className={`text-[13.5px] font-semibold ${
+            className={`font-mono text-[20px] font-bold ${
               (mh?.fusedProbUp ?? 50) >= 53
-                ? 'text-[#4ADE80]'
+                ? 'text-[var(--up-text)]'
                 : (mh?.fusedProbUp ?? 50) <= 47
-                ? 'text-[#F87171]'
-                : 'text-[#F5F6F8]'
+                ? 'text-[var(--down-text)]'
+                : 'text-[var(--text-primary)]'
             }`}
           >
-            {mh ? `${mh.fusedProbUp.toFixed(1)}% P(Up)` : '—'}
+            {mh ? `${mh.fusedProbUp.toFixed(1)}% Up` : 'Calibrating'}
           </span>
-          <span className="text-[11px] text-[#7D8592] truncate">
-            {mh
-              ? `${mh.horizonAgreeCount ?? 0}/${mh.totalHorizons ?? 6}H · ${tierText}${
-                  mh.expectedTierAccuracyPct != null && mh.metaLabelerPass
-                    ? ` (${mh.expectedTierAccuracyPct.toFixed(1)}%)`
-                    : ''
-                }`
-              : 'Calibrating'}
-          </span>
+          <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)]">
+            <span>
+              Size:{' '}
+              <strong className="font-mono text-[var(--text-primary)]">
+                {suggestedUnitsLabel}
+              </strong>
+            </span>
+            {onOpenCalculator ? (
+              <button
+                type="button"
+                onClick={onOpenCalculator}
+                className="text-[11.5px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] underline cursor-pointer"
+              >
+                Calculator
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
 
-      {/* Desk Summary & Risk Flags */}
-      <div className="px-4 sm:px-5 py-3 border-t border-[#1E222A] flex flex-col gap-2 bg-[#111317]">
-        <p className="text-[12.5px] leading-relaxed text-[#C8CDD6]">
-          <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#7D8592] mr-2 font-medium">
-            Desk Note
+      {/* Bottom Row: Plain-English Takeaways + Warnings */}
+      <div className="px-5 sm:px-6 py-4 border-t border-[var(--border-subtle)] bg-[var(--bg-inset)] flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[13px] font-bold text-[var(--text-primary)]">
+            What You Need to Know (Plain English)
           </span>
-          {thesis}
-        </p>
+          <button
+            type="button"
+            onClick={() => setShowRawNote((v) => !v)}
+            className="text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>{showRawNote ? 'Hide technical desk note' : 'Show technical quant note'}</span>
+            {showRawNote ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+
+        <ul className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+          <li className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-3">
+            <strong className="text-[var(--text-primary)] block text-[12.5px] mb-0.5">
+              1. Price &amp; Market Behavior
+            </strong>
+            {meta.symbol} is trading{' '}
+            <strong className="text-[var(--text-primary)]">
+              {aboveVwap ? 'above' : 'below'}
+            </strong>{' '}
+            today&apos;s institutional average price ({formatPrice(lastVwap, meta.currency)}) in a{' '}
+            {friendlyMarketType}. {friendlyVolumeText}
+          </li>
+
+          <li className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-3">
+            <strong className="text-[var(--text-primary)] block text-[12.5px] mb-0.5">
+              2. Multi-Timeframe AI Check
+            </strong>
+            {friendlyAiBullet}
+          </li>
+
+          <li className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-3">
+            <strong className="text-[var(--text-primary)] block text-[12.5px] mb-0.5">
+              3. Suggested Game Plan
+            </strong>
+            {friendlyNextStep}
+          </li>
+        </ul>
+
+        {showRawNote ? (
+          <div className="px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[12.5px] text-[var(--text-secondary)] font-mono leading-relaxed">
+            <strong className="text-[var(--text-primary)] mr-2">QUANT DESK NOTE:</strong>
+            {thesis}
+          </div>
+        ) : null}
 
         {warnings.length > 0 ? (
-          <div className="flex flex-wrap gap-2 pt-0.5">
+          <div className="flex flex-wrap gap-2">
             {warnings.map((warn, i) => (
               <span
                 key={i}
-                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] bg-[#1D1911] border border-[#3D3219] text-[11px] text-[#E5C07B]"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg qp-pill-warn text-[12px] font-medium"
               >
-                <span className="w-1 h-1 rounded-full bg-[#EAB308] shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--warn)] shrink-0" />
                 {warn}
               </span>
             ))}

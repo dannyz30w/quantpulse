@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
-import { IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
+import { IBM_Plex_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 
-const plexSans = IBM_Plex_Sans({
+const jakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-plex-sans',
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-jakarta-sans',
   display: 'swap',
 });
 
@@ -17,9 +17,9 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'QuantPulse — Intraday Quantitative Research & Execution Desk',
+  title: 'QuantPulse — Smart Real-Time Day Trading Signals & Risk Planner',
   description:
-    'Real-time quantitative equity, ETF, and crypto research terminal with multi-horizon walk-forward forecasting, Kalman state-space tracking, VWAP bands, BVC/VPIN order flow, Triple-Barrier backtesting, and Half-Kelly risk sizing.',
+    'Clear, real-time Buy, Sell, and Hold stock & crypto signals powered by institutional quantitative research, multi-horizon walk-forward machine learning, and smart position sizing.',
 };
 
 export default function RootLayout({
@@ -28,10 +28,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${plexSans.variable} ${plexMono.variable} dark`}>
-      <body className="bg-[#0B0C0E] text-[#ECEEF2] antialiased selection:bg-[#2A2F3A] selection:text-white">
-        {children}
-      </body>
+    <html
+      lang="en"
+      data-theme="dark"
+      className={`${jakartaSans.variable} ${plexMono.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="antialiased">{children}</body>
     </html>
   );
 }

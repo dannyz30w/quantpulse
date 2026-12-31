@@ -24,9 +24,8 @@ QuantPulse is a real-time quantitative equity, ETF, and crypto analysis terminal
    - Causal bar-by-bar Triple-Barrier simulation (`Take-Profit`, `Stop-Loss`, `Vertical Time Stop`, mandatory `EOD` close)
    - Intersects **Bayesian-Shrunk Half-Kelly**, **Yang-Zhang (2000) Gap-Aware Volatility Targeting**, and **Fixed-R ATR Risk Budgeting**
 
-4. **Editorial Institutional Desk Interface**
-   - Neutral obsidian & graphite surface hierarchy (`#0B0C0E` → `#111317` → `#16191F`) with `1px` architectural hairlines, `IBM Plex Sans` UI copy, and strict `tabular-nums` `IBM Plex Mono` financial ledgers
-   - Dedicated non-overlapping chart OHLCV + VWAP + Kalman + Buy Flow status strip, linear `-100..+100` decision threshold ruler, tabular Watchlist scanner, causal historical bar-by-bar Replay scrubber, and keyboard navigation (`/` ticker command jump, `1`–`5` analytical view shortcuts)
+4. **Approachable, High-Craft Trading Interface (Midnight Dark & Daylight Crisp Themes)**
+   - Tactile, modern fintech UX (`Plus Jakarta Sans` + `tabular-nums` `IBM Plex Mono`) with 1-click **Dark / Light** theme toggle, **Mountain / Candles** chart switcher, visual Buy/Sell threshold spectrum meter, plain-English 3-point trade takeaways, fractional crypto & equity position calculator, causal historical Replay scrubber, and keyboard shortcuts (`/` ticker jump, `1`–`5` section shortcuts)
 
 ## Quick Start
 

@@ -18,144 +18,190 @@ export const FactorMatrix: React.FC<FactorMatrixProps> = ({
 }) => {
   const bullCount = factors.filter((f) => f.signal === 'BULLISH').length;
   const bearCount = factors.filter((f) => f.signal === 'BEARISH').length;
-  const neutCount = factors.length - bullCount - bearCount;
+  const neutCount = Math.max(0, factors.length - bullCount - bearCount);
+  const total = Math.max(1, factors.length);
+
+  const bullPct = (bullCount / total) * 100;
+  const neutPct = (neutCount / total) * 100;
+  const bearPct = (bearCount / total) * 100;
+
+  const regimeExplanation =
+    regime === 'TRENDING'
+      ? 'Market is smoothly trending, so momentum & breakout signals receive higher weight.'
+      : regime === 'MEAN_REVERTING'
+      ? 'Market is choppy & range-bound, so dip-buying & overbought/oversold signals receive higher weight.'
+      : 'Market has no clear trend yet, so overall signal strength is slightly dampened to avoid false alarms.';
 
   return (
-    <div className="flex flex-col gap-3.5">
-      {/* Top Attribution Summary */}
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex items-baseline gap-2.5 flex-wrap">
-          <h2 className="text-[14px] font-semibold text-[#F5F6F8] tracking-[-0.01em]">
-            Factor Attribution
-          </h2>
-          <span className="text-[12px] text-[#7D8592]">
-            Regime weighting:{' '}
-            <strong className="text-[#D0D5DD] font-medium">
-              {regime === 'TRENDING'
-                ? 'Trending'
-                : regime === 'MEAN_REVERTING'
-                ? 'Mean-Reverting'
-                : 'Random Walk'}
-            </strong>
-          </span>
-        </div>
+    <div className="flex flex-col gap-5">
+      {/* Top Tug-of-War Evidence Summary Card */}
+      <div className="qp-subcard p-4 sm:p-5 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-[16px] font-bold text-[var(--text-primary)] tracking-[-0.01em]">
+              Balance of Evidence ({factors.length} Independent Signals)
+            </h2>
+            <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
+              {regimeExplanation}
+            </p>
+          </div>
 
-        <div className="flex items-center gap-3 font-mono text-[11.5px]">
-          <span className="text-[#22C55E]">{bullCount} Bullish</span>
-          <span className="text-[#7D8592]">{neutCount} Neutral</span>
-          <span className="text-[#EF4444]">{bearCount} Bearish</span>
-          <span className="text-[#2C313C]">·</span>
-          <span className="text-[#7D8592]">
-            Raw{' '}
-            <strong className="text-[#D0D5DD] font-medium">
+          <div className="flex items-center gap-2 font-mono text-[12px] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl px-3.5 py-2">
+            <span className="text-[var(--text-muted)]">Raw Score</span>
+            <strong className="text-[var(--text-primary)]">
               {rawCompositeScore >= 0 ? `+${rawCompositeScore}` : rawCompositeScore}
-            </strong>{' '}
-            → Gated{' '}
-            <strong className="text-[#F5F6F8] font-semibold">
+            </strong>
+            <span className="text-[var(--text-muted)]">→ Final</span>
+            <strong
+              className={
+                compositeScore >= 22
+                  ? 'text-[var(--up-text)]'
+                  : compositeScore <= -22
+                  ? 'text-[var(--down-text)]'
+                  : 'text-[var(--text-primary)]'
+              }
+            >
               {compositeScore >= 0 ? `+${compositeScore}` : compositeScore}
             </strong>
-          </span>
+          </div>
+        </div>
+
+        {/* Visual Tug-of-War Bar */}
+        <div className="flex flex-col gap-2">
+          <div className="h-3 w-full rounded-full overflow-hidden flex bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            {bullCount > 0 ? (
+              <div
+                className="h-full bg-[var(--up)] transition-all duration-300"
+                style={{ width: `${bullPct}%` }}
+              />
+            ) : null}
+            {neutCount > 0 ? (
+              <div
+                className="h-full bg-[var(--text-muted)]/35 transition-all duration-300"
+                style={{ width: `${neutPct}%` }}
+              />
+            ) : null}
+            {bearCount > 0 ? (
+              <div
+                className="h-full bg-[var(--down)] transition-all duration-300"
+                style={{ width: `${bearPct}%` }}
+              />
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] font-medium">
+            <span className="text-[var(--up-text)]">
+              {bullCount} Bullish (Buying support)
+            </span>
+            <span className="text-[var(--text-muted)]">{neutCount} Neutral</span>
+            <span className="text-[var(--down-text)]">
+              {bearCount} Bearish (Selling pressure)
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Unified Architectural Factor Table */}
-      <div className="border border-[#1E222A] rounded-[5px] bg-[#0D0F12] overflow-hidden">
-        <div className="hidden lg:grid lg:grid-cols-12 px-4 py-2 border-b border-[#1E222A] bg-[#0E1013] text-[10px] font-mono uppercase tracking-[0.05em] text-[#5F6672]">
-          <span className="col-span-3">Factor & Reference</span>
-          <span className="col-span-1 text-right">Weight</span>
-          <span className="col-span-3 px-4 text-center">Directional Score (-1 to +1)</span>
-          <span className="col-span-1 text-right">Pts</span>
-          <span className="col-span-4 pl-4">Live Readout & Rationale</span>
-        </div>
+      {/* Spacious 2-Column Signal Breakdown Cards */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+        {factors.map((f) => {
+          const pct = Math.min(100, Math.abs(f.score) * 100);
+          const isPos = f.score >= 0;
+          const badgeCls =
+            f.signal === 'BULLISH'
+              ? 'qp-pill-up'
+              : f.signal === 'BEARISH'
+              ? 'qp-pill-down'
+              : 'qp-pill-neutral';
+          const badgeText =
+            f.signal === 'BULLISH'
+              ? 'Bullish'
+              : f.signal === 'BEARISH'
+              ? 'Bearish'
+              : 'Neutral';
 
-        <div className="divide-y divide-[#181B22]">
-          {factors.map((f) => {
-            const pct = Math.min(100, Math.abs(f.score) * 100);
-            const isPos = f.score >= 0;
-
-            return (
-              <div
-                key={f.id}
-                className="px-4 py-3 grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:gap-0 items-center hover:bg-[#12151B] transition-colors"
-              >
-                {/* Col 1: Factor Name & Citation */}
-                <div className="lg:col-span-3 pr-3 flex flex-col gap-0.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[13px] font-medium text-[#ECEEF2]">{f.name}</span>
-                    <span className="font-mono text-[10px] text-[#6D7582] uppercase">
-                      {f.category}
+          return (
+            <div
+              key={f.id}
+              className="qp-subcard p-4 flex flex-col justify-between gap-3 hover:border-[var(--border-strong)] transition-colors"
+            >
+              <div className="flex flex-col gap-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-[14px] font-bold text-[var(--text-primary)]">
+                        {f.name}
+                      </h3>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${badgeCls}`}
+                      >
+                        {badgeText}
+                      </span>
+                    </div>
+                    <span className="text-[11.5px] text-[var(--text-muted)] block mt-0.5">
+                      {f.citation}
                     </span>
                   </div>
-                  <span className="text-[11px] text-[#5F6672] leading-snug">{f.citation}</span>
+
+                  <div className="text-right font-mono shrink-0">
+                    <div
+                      className={`text-[13.5px] font-bold ${
+                        f.weightedContribution > 0.5
+                          ? 'text-[var(--up-text)]'
+                          : f.weightedContribution < -0.5
+                          ? 'text-[var(--down-text)]'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {f.weightedContribution >= 0 ? '+' : ''}
+                      {f.weightedContribution.toFixed(1)} pts
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {(f.weight * 100).toFixed(0)}% weight
+                    </div>
+                  </div>
                 </div>
 
-                {/* Col 2: Weight */}
-                <div className="lg:col-span-1 lg:text-right font-mono text-[11.5px] text-[#949BA6]">
-                  <span className="lg:hidden text-[#5F6672] mr-1">Weight:</span>
-                  {(f.weight * 100).toFixed(0)}%
-                </div>
-
-                {/* Col 3: Diverging Score Bar + Score */}
-                <div className="lg:col-span-3 lg:px-4 flex items-center gap-2.5">
-                  <div className="relative flex-1 h-1.5 bg-[#191D25] rounded-[1px] overflow-hidden">
-                    <div className="absolute left-1/2 top-0 bottom-0 w-px bg-[#383E4C] z-10" />
+                {/* Diverging Bearish <-> Bullish Meter */}
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[10.5px] text-[var(--text-muted)] w-9">Bear</span>
+                  <div className="relative flex-1 h-2 bg-[var(--bg-elevated)] rounded-full overflow-hidden border border-[var(--border-subtle)]">
+                    <div className="absolute left-1/2 top-0 bottom-0 w-px bg-[var(--border-strong)] z-10" />
                     {isPos ? (
                       <div
-                        className="absolute top-0 bottom-0 left-1/2 bg-[#22C55E]"
+                        className="absolute top-0 bottom-0 left-1/2 bg-[var(--up)] rounded-r-full"
                         style={{ width: `${pct / 2}%` }}
                       />
                     ) : (
                       <div
-                        className="absolute top-0 bottom-0 right-1/2 bg-[#EF4444]"
+                        className="absolute top-0 bottom-0 right-1/2 bg-[var(--down)] rounded-l-full"
                         style={{ width: `${pct / 2}%` }}
                       />
                     )}
                   </div>
-                  <span
-                    className={`font-mono text-[11.5px] w-12 text-right shrink-0 ${
-                      f.score > 0.12
-                        ? 'text-[#22C55E] font-medium'
-                        : f.score < -0.12
-                        ? 'text-[#EF4444] font-medium'
-                        : 'text-[#949BA6]'
-                    }`}
-                  >
-                    {f.score >= 0 ? `+${f.score.toFixed(2)}` : f.score.toFixed(2)}
+                  <span className="text-[10.5px] text-[var(--text-muted)] w-9 text-right">
+                    Bull
                   </span>
                 </div>
 
-                {/* Col 4: Weighted Contribution */}
-                <div className="lg:col-span-1 lg:text-right font-mono text-[11.5px]">
-                  <span className="lg:hidden text-[#5F6672] mr-1">Contribution:</span>
-                  <span
-                    className={
-                      f.weightedContribution > 0.5
-                        ? 'text-[#4ADE80]'
-                        : f.weightedContribution < -0.5
-                        ? 'text-[#F87171]'
-                        : 'text-[#7D8592]'
-                    }
-                  >
-                    {f.weightedContribution >= 0 ? '+' : ''}
-                    {f.weightedContribution.toFixed(1)}
-                  </span>
-                </div>
-
-                {/* Col 5: Rationale + Compact Key-Value Readouts */}
-                <div className="lg:col-span-4 lg:pl-4 flex flex-col gap-1">
-                  <p className="text-[12px] text-[#B5BCC7] leading-snug">{f.rationale}</p>
-                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10.5px] text-[#6D7582]">
-                    {Object.entries(f.metrics).map(([k, v]) => (
-                      <span key={k}>
-                        {k} <strong className="text-[#D0D5DD] font-normal">{v}</strong>
-                      </span>
-                    ))}
-                  </div>
-                </div>
+                <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
+                  {f.rationale}
+                </p>
               </div>
-            );
-          })}
-        </div>
+
+              {/* Clean Metric Chips */}
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--border-subtle)] font-mono text-[11px]">
+                {Object.entries(f.metrics).map(([k, v]) => (
+                  <span
+                    key={k}
+                    className="px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)]"
+                  >
+                    {k}: <strong className="text-[var(--text-primary)] font-medium">{v}</strong>
+                  </span>
+                ))}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
